@@ -1,0 +1,7 @@
+numpy
+scipy
+mido
+soundfile
+flask
+pyserial
+waitress

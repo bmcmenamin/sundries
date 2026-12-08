@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f1e1a">
+<title>Tower</title>
+<style>
+  @font-face { font-family:"Jost"; font-weight:400; src:url(/static/fonts/jost-latin-400-normal.woff2) format("woff2"); }
+  @font-face { font-family:"Jost"; font-weight:500; src:url(/static/fonts/jost-latin-500-normal.woff2) format("woff2"); }
+  @font-face { font-family:"Jost"; font-weight:600; src:url(/static/fonts/jost-latin-600-normal.woff2) format("woff2"); }
+
+  /* Styling cues from the tower's control panel: dark warm charcoal, gold
+     letter-spaced caps, cream controls, a thin gold rule. Still a web app. */
+  :root {
+    color-scheme: dark;
+    --bg:#1f1e1a; --card:#2a2924; --card-2:#33322c; --line:#3f3d35;
+    --gold:#c9a24c; --gold-dim:#7d6630; --cream:#ece6c9; --text:#e6e0c8; --dim:#a8a18a;
+    --ok:#8fbf78; --amber:#e3a83a; --red:#dc4b3a;
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 "Jost", system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:0 14px 40px; }
+
+  header { position:sticky; top:0; z-index:5; background:rgba(31,30,26,.94); backdrop-filter:blur(6px);
+           border-bottom:1px solid var(--gold-dim); }
+  header .in { max-width:720px; margin:0 auto; padding:12px 14px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  h1, h2, .eng { font-weight:500; text-transform:uppercase; letter-spacing:.12em; color:var(--gold); }
+  h1 { font-size:18px; margin:0; margin-right:auto; }
+  h2 { font-size:13px; margin:0 0 12px; }
+  .status { display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:13px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px;
+          border:1px solid var(--c); color:var(--c); background:color-mix(in srgb, var(--c) 12%, transparent); }
+  .pill::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--c); }
+  .pill.amber { --c:var(--amber); } .pill.red { --c:var(--red); }
+  .clock { color:var(--dim); font-size:13px; letter-spacing:.06em; }
+
+  section { background:var(--card); border:1px solid var(--line); border-top:2px solid var(--gold-dim);
+            border-radius:10px; padding:16px 16px 18px; margin:16px 0; }
+  .muted { color:var(--dim); font-size:14px; }
+  .center { text-align:center; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+
+  button, .btn { font:inherit; font-weight:600; font-size:13px; letter-spacing:.08em; text-transform:uppercase;
+                 cursor:pointer; border-radius:8px; padding:9px 14px; border:1px solid var(--gold-dim);
+                 background:transparent; color:var(--gold); }
+  button:hover { border-color:var(--gold); }
+  button.primary { background:var(--cream); color:#26241f; border-color:var(--cream); }
+  button.primary:hover { background:#fff8de; }
+  button.stop { background:var(--red); border-color:var(--red); color:#fff; padding:10px 22px; }
+  button.small { font-size:11px; padding:5px 10px; }
+  a.btn { display:inline-block; text-decoration:none; padding:6px 12px; font-size:12px; }
+  button:disabled { opacity:.4; cursor:default; }
+  button.big { width:100%; font-size:15px; padding:14px; }
+  input, select { font:inherit; font-size:15px; color:var(--text); background:var(--bg); border:1px solid var(--line);
+                  border-radius:8px; padding:9px 10px; }
+  select:focus, input:focus { outline:none; border-color:var(--gold); }
+
+  .now { font-size:21px; font-weight:500; color:var(--cream); }
+  .bar { height:4px; background:var(--line); border-radius:2px; overflow:hidden; margin:10px 0 14px; }
+  .bar > div { height:100%; background:var(--gold); width:0; transition:width .5s linear; }
+
+  ul.list { list-style:none; margin:0; padding:0; }
+  ul.list li { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:9px 0; border-top:1px solid var(--line); }
+  ul.list li:first-child { border-top:0; }
+  ul.list li.empty { color:var(--dim); font-size:14px; }
+  ul.list li { flex-wrap:nowrap; }
+  ul.list .grow { flex:1 1 auto; min-width:0; }
+  ul.list .name { overflow-wrap:anywhere; }
+  ul.list .meta { color:var(--dim); font-size:13px; }
+  .sub { margin-top:14px; }
+
+  .badge { font-size:10px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; padding:2px 8px;
+           border-radius:4px; color:var(--c); background:color-mix(in srgb, var(--c) 15%, transparent); }
+  .badge.PASS { --c:var(--ok); } .badge.WARN { --c:var(--amber); }
+  .badge.FAIL, .badge.ERROR { --c:var(--red); }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:11.5px;
+        color:#cfc8ae; overflow-x:auto; white-space:pre; margin:10px 0 0; }
+
+  .meter { height:10px; background:var(--line); border-radius:5px; overflow:hidden; margin:12px 0 4px; }
+  .meter > div { height:100%; width:0; background:linear-gradient(90deg, var(--ok), var(--amber) 85%, var(--red)); }
+
+  .result { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+  .headline { font-size:22px; font-weight:500; color:var(--cream); }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 14px; font-size:13px; }
+  .s-ok { --c:var(--ok); } .s-out_of_tune { --c:var(--amber); } .s-unreliable { --c:#e8903f; } .s-dead { --c:var(--red); }
+  .grid { display:grid; grid-template-columns:repeat(5, 1fr); gap:6px; margin:12px 0 8px; }
+  .tile { border:1px solid var(--line); border-radius:8px; padding:7px 2px 6px; text-align:center;
+          background:var(--card-2); cursor:pointer; }
+  .tile:not(.s-ok) { border-color:var(--c); background:color-mix(in srgb, var(--c) 12%, var(--card-2)); }
+  .tile.sel { outline:2px solid var(--gold); outline-offset:-1px; }
+  .tile .nt { font-size:16px; font-weight:500; color:var(--cream); }
+  .tile .wn { font-size:10px; color:var(--dim); letter-spacing:.08em; text-transform:uppercase; }
+  .tile .ct { font-size:12px; color:var(--dim); }
+  .tile:not(.s-ok) .ct { color:var(--c); }
+  .tiledetail { font-size:14px; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .facts { list-style:none; margin:14px 0; padding:0; }
+  .facts li { font-size:14px; padding:6px 0; border-top:1px solid var(--line); }
+  .facts li:first-child { border-top:0; }
+  .facts b { color:var(--gold); font-weight:500; text-transform:uppercase; letter-spacing:.08em; font-size:11px; margin-right:6px; }
+  .changes { list-style:none; padding:0; margin:0 0 6px; font-size:14px; }
+  .changes li { padding:3px 0; }
+  .rough { display:grid; grid-template-columns:62px 1fr; gap:3px 8px; align-items:center; font-size:11px; margin-top:8px; }
+  .rough .lbl { color:var(--dim); text-align:right; } .rough .lbl.flag { color:var(--red); font-weight:600; }
+  .rough .bars div { height:5px; border-radius:3px; margin:1px 0; }
+  .rough .t { background:var(--gold); } .rough .t.flag { background:var(--red); } .rough .n { background:#57534a; }
+  .legend { font-size:12px; color:var(--dim); display:flex; gap:14px; margin-top:4px; }
+  .legend i { display:inline-block; width:14px; height:5px; border-radius:3px; margin-right:5px; vertical-align:middle; }
+  details summary { cursor:pointer; color:var(--gold); font-size:12px; letter-spacing:.1em; text-transform:uppercase; margin-top:14px; }
+  .events { list-style:none; padding:0; margin:8px 0 0; font-family:ui-monospace, monospace; font-size:12px; color:var(--dim); }
+</style>
+</head>
+<body>
+<header><div class="in">
+  <h1>Dial-a-Dong</h1>
+  <div class="status" id="status"></div>
+  <span class="clock" id="clock"></span>
+</div></header>
+<main>
+
+<section>
+  <h2>Now Playing</h2>
+  <div id="now" class="now">—</div>
+  <div class="muted" id="nowMeta"></div>
+  <div class="bar"><div id="progress"></div></div>
+  <div class="row">
+    <button class="stop" onclick="post('/api/stop')">Stop</button>
+    <button onclick="post('/api/skip')">Skip</button>
+  </div>
+  <div class="sub"><h2>Up Next</h2><ul class="list" id="queue"></ul></div>
+</section>
+
+<section>
+  <h2>Songs</h2>
+  <select id="songSel" style="width:100%" onchange="songChanged()"></select>
+  <div class="row" style="margin-top:10px">
+    <button class="primary" id="playBtn" onclick="queueSel(true)">Play next</button>
+    <button id="queueBtn" onclick="queueSel(false)">Add to queue</button>
+    <button id="prevBtn" onclick="previewSel()">Preview</button>
+    <span id="songInfo" class="muted"></span>
+  </div>
+  <audio id="prevAudio" controls hidden style="width:100%; margin-top:10px"></audio>
+  <details id="songReport"><summary>Song report</summary><pre id="songReportTxt"></pre></details>
+  <div id="songNote" class="muted" style="margin-top:8px"></div>
+</section>
+
+<section>
+  <h2>Schedule</h2>
+  <div class="row">
+    <select id="schedSong" style="flex:1 1 160px"></select>
+    <input id="schedAt" type="datetime-local" style="flex:1 1 180px">
+    <select id="schedRepeat"><option value="once">Once</option><option value="daily">Daily</option></select>
+    <button onclick="addSchedule()">Add</button>
+  </div>
+  <div id="schedMsg" class="muted" style="margin-top:6px"></div>
+  <ul class="list sub" id="schedules"></ul>
+</section>
+
+<section id="testPanel">
+  <h2>Tower Test</h2>
+  <div id="recReady">
+    <button class="primary big" id="recBtn" onclick="runTest()">Run tower test</button>
+    <div class="muted" style="margin-top:8px">Amp on · stand within earshot · about 3 minutes</div>
+  </div>
+  <div id="recLive" hidden>
+    <div id="recState" class="now"></div>
+    <div class="meter"><div id="meterFill"></div></div>
+    <div class="bar"><div id="recProgress"></div></div>
+    <button onclick="cancelTest()">Cancel</button>
+  </div>
+  <div id="noMic" class="muted" hidden>This browser can't record here. Use Manual below.</div>
+  <div id="anaMsg" class="muted" style="margin-top:8px"></div>
+  <details><summary>Manual</summary>
+    <div class="row" style="margin-top:10px">
+      <button onclick="startTest()">Play test only</button>
+      <label class="btn">Upload recording<input type="file" accept="audio/*,video/*" hidden onchange="uploadRecording(this)"></label>
+    </div>
+  </details>
+  <div class="row" style="margin-top:14px" id="pastRow" hidden>
+    <span class="eng" style="font-size:12px">Results</span><select id="pastTests" onchange="renderTest(this.value)"></select>
+  </div>
+  <div id="anaResult"></div>
+</section>
+
+<section>
+  <h2>Recently Played</h2>
+  <ul class="list" id="history"></ul>
+  <details><summary>Firmware messages</summary><ul class="events" id="events"></ul></details>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let SONGS = [];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = s => { s = Math.round(s); return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmtDate = iso => iso ? new Date(iso).toLocaleString([], {weekday:"short", month:"short", day:"numeric", hour:"numeric", minute:"2-digit"}) : "?";
+const empty = txt => `<li class="empty">${txt}</li>`;
+const stem = n => n.replace(/\.(mid|midi|kar)$/i, "").replace(/\.tower$/i, "");
+const playable = s => s.status === "PASS" || s.status === "WARN";
+
+async function api(url, opts={}) {
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const post = (url, body) => api(url, {method:"POST", headers:{"Content-Type":"application/json"},
+                                      body: JSON.stringify(body || {})}).then(refresh).catch(e => alert(e.message));
+const del = url => api(url, {method:"DELETE"}).then(() => { refresh(); loadSongs(); loadSchedules(); }).catch(e => alert(e.message));
+
+// ------------------------------------------------------------ status
+async function refresh() {
+  let s;
+  try { s = await api("/api/status"); }
+  catch { $("status").innerHTML = `<span class="pill red">Pi unreachable</span>`; return; }
+  const issues = [];
+  if (!s.teensy.connected) issues.push(["red", "Controller offline"]);
+  if (s.clock_synced === false) issues.push(["amber", "Clock not set · schedules paused"]);
+  if (s.profile.assumed) issues.push(["amber", "No tower test yet"]);
+  else if (s.profile.problems.length) issues.push(["amber", `${s.profile.problems.length} wire${s.profile.problems.length > 1 ? "s" : ""} need attention`]);
+  $("status").innerHTML = issues.map(([c, t]) => `<span class="pill ${c}">${t}</span>`).join("");
+  $("clock").textContent = s.time;
+  $("recReady").hidden = !canRecord() || !!REC;
+  $("noMic").hidden = canRecord();
+  const n = s.now_playing;
+  $("now").textContent = n ? n.title : "—";
+  $("nowMeta").textContent = n ? `${fmt(n.elapsed_s)} / ${fmt(n.duration_s)} · ${n.source}` : "Tower is quiet";
+  $("progress").style.width = n ? Math.min(100, 100 * n.elapsed_s / Math.max(1, n.duration_s)) + "%" : "0";
+  $("queue").innerHTML = s.queue.length ? s.queue.map(q =>
+    `<li><div class="grow"><div class="name">${esc(q.title)}</div><div class="meta">${fmt(q.duration_s)} · ${esc(q.source)}</div></div>
+     <button class="small" onclick="del('/api/queue/${q.id}')">Remove</button></li>`).join("") : empty("nothing queued");
+  $("history").innerHTML = s.history.length ? s.history.slice(0, 8).map(h =>
+    `<li><div class="grow"><div class="name">${esc(h.title)}</div><div class="meta">${esc(h.result)}${h.firmware_refusals ? ` · ${h.firmware_refusals} refused by controller` : ""}</div></div></li>`).join("")
+    : empty("nothing yet");
+  $("events").innerHTML = s.events.map(e => `<li>${e.t} ${esc(e.line)}</li>`).join("") || `<li>none</li>`;
+}
+
+// ------------------------------------------------------------ songs
+async function loadSongs() {
+  SONGS = await api("/api/songs");
+  const ok = SONGS.filter(playable);
+  const keep = $("songSel").value;
+  const opts = ok.map(s => `<option value="${esc(s.name)}">${esc(stem(s.name))}</option>`).join("");
+  $("songSel").innerHTML = ok.length ? opts : `<option value="">No playable songs</option>`;
+  $("schedSong").innerHTML = opts;
+  if (keep && ok.some(s => s.name === keep)) $("songSel").value = keep;
+  const unfit = SONGS.filter(s => s.status === "FAIL").length, broken = SONGS.filter(s => s.status === "ERROR").length;
+  const notes = [];
+  if (!SONGS.length) notes.push("No songs on the Pi yet — put MIDI files in its songs folder.");
+  if (unfit) notes.push(`${unfit} song${unfit > 1 ? "s" : ""} hidden: need${unfit > 1 ? "" : "s"} carillon fit.`);
+  if (broken) notes.push(`${broken} file${broken > 1 ? "s" : ""} can't be read.`);
+  $("songNote").textContent = notes.join(" ");
+  $("playBtn").disabled = $("queueBtn").disabled = $("prevBtn").disabled = !ok.length;
+  songChanged();
+}
+function songChanged() {
+  const s = SONGS.find(x => x.name === $("songSel").value);
+  $("songInfo").innerHTML = s ? `${fmt(s.duration_s)}${s.status === "WARN" ? ` · <span class="badge WARN">weak notes</span>` : ""}` : "";
+  $("songReport").open = false; $("songReportTxt").textContent = "";
+  const a = $("prevAudio"); if (a && !a.paused) a.pause(); if (a) { a.hidden = true; a.removeAttribute("src"); }
+}
+$("songReport") && $("songReport").addEventListener("toggle", async e => {
+  const n = $("songSel").value;
+  if (e.target.open && n) $("songReportTxt").textContent = (await api("/api/songs/" + encodeURIComponent(n))).summary;
+});
+function previewSel() {
+  const n = $("songSel").value; if (!n) return;
+  const a = $("prevAudio");
+  a.hidden = false;
+  a.src = "/api/songs/" + encodeURIComponent(n) + "/preview.wav";
+  a.play().catch(() => {});
+}
+function queueSel(front) { const n = $("songSel").value; if (n) post("/api/queue", {song: n, front}); }
+
+// ------------------------------------------------------------ schedules
+async function loadSchedules() {
+  const s = await api("/api/schedules");
+  $("schedules").innerHTML = s.length ? s.map(x =>
+    `<li><div class="grow"><div class="name">${esc(stem(x.song))}</div><div class="meta">${esc(x.next_local)}${x.repeat === "daily" ? " · daily" : ""}${x.last_result ? " · last: " + esc(x.last_result) : ""}</div></div>
+     <button class="small" onclick="del('/api/schedules/${x.id}')">Remove</button></li>`).join("")
+    : empty("nothing scheduled");
+}
+async function addSchedule() {
+  try {
+    await api("/api/schedules", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({song: $("schedSong").value, at: $("schedAt").value, repeat: $("schedRepeat").value})});
+    $("schedMsg").textContent = ""; loadSchedules();
+  } catch (e) { $("schedMsg").textContent = e.message; }
+}
+
+// ------------------------------------------------------------ tower test
+async function startTest() {
+  if (!confirm("Stop anything playing and play the test sequence? The first note comes after 10 seconds.")) return;
+  await post("/api/test/start", {lead_in_s: 10});
+  $("anaMsg").textContent = "Test playing — record it, then upload the recording.";
+}
+async function uploadRecording(input) {
+  const f = input.files[0]; if (!f) return;
+  await analyzeFile(f, f.name);
+  input.value = "";
+}
+async function analyzeFile(blob, name) {
+  const fd = new FormData(); fd.append("file", blob, name);
+  $("anaMsg").textContent = "Uploading…"; $("anaResult").innerHTML = "";
+  try {
+    const {id} = await api("/api/test/upload", {method:"POST", body:fd});
+    $("anaMsg").textContent = "Analyzing…";
+    while (true) {
+      await sleep(1500);
+      const a = await api("/api/test/" + id);
+      if (a.state === "running") continue;
+      if (a.state === "failed") { $("anaMsg").textContent = "Analysis failed: " + a.error; return false; }
+      $("anaMsg").textContent = "";
+      await loadTests(a.profile.replace(/\.json$/, ""));
+      $("anaResult").scrollIntoView({behavior: "smooth"});
+      return true;
+    }
+  } catch (e) { $("anaMsg").textContent = e.message; return false; }
+}
+
+const canRecord = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+let REC = null;
+
+async function runTest() {
+  if (!confirm("Stop anything playing and record the tower test with this phone?")) return;
+  let stream;
+  try {
+    // phone voice processing would mangle steady tones
+    stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false,
+                                                                autoGainControl: false, channelCount: 1}});
+  } catch (e) { alert("Couldn't use the microphone: " + e.message); return; }
+  const mime = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find(m => MediaRecorder.isTypeSupported(m)) || "";
+  const rec = new MediaRecorder(stream, mime ? {mimeType: mime, audioBitsPerSecond: 128000} : {});
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const an = ac.createAnalyser(); an.fftSize = 2048;
+  ac.createMediaStreamSource(stream).connect(an);
+  let wake = null;
+  try { wake = await navigator.wakeLock.request("screen"); } catch {}
+  REC = {stream, rec, ac, wake, cancelled: false, peak: -100, hidden: false};
+  const onHide = () => { if (document.hidden && REC) REC.hidden = true; };
+  document.addEventListener("visibilitychange", onHide);
+
+  $("recReady").hidden = true; $("recLive").hidden = false;
+  $("anaMsg").textContent = ""; $("anaResult").innerHTML = "";
+  const buf = new Float32Array(an.fftSize);
+  (function meter() {
+    if (!REC) return;
+    an.getFloatTimeDomainData(buf);
+    let sum = 0; for (const v of buf) sum += v * v;
+    const db = 10 * Math.log10(sum / buf.length + 1e-12);
+    REC.peak = Math.max(REC.peak, db);
+    $("meterFill").style.width = Math.max(0, Math.min(100, (db + 70) / 70 * 100)) + "%";
+    requestAnimationFrame(meter);
+  })();
+
+  const finish = async () => {
+    document.removeEventListener("visibilitychange", onHide);
+    if (rec.state !== "inactive") { const done = new Promise(r => rec.onstop = r); rec.stop(); await done; }
+    stream.getTracks().forEach(t => t.stop());
+    ac.close(); try { wake && wake.release(); } catch {}
+    const r = REC; REC = null;
+    $("recLive").hidden = true; $("recReady").hidden = false;
+    return r;
+  };
+
+  try {
+    rec.start(1000);
+    $("recState").textContent = "Recording…";
+    const item = await api("/api/test/start", {method: "POST", headers: {"Content-Type": "application/json"},
+                                               body: JSON.stringify({lead_in_s: 3})});
+    const t0 = Date.now(), total = item.duration_s;
+    let started = false;
+    while (true) {
+      await sleep(1000);
+      if (!REC || REC.cancelled) return;
+      const s = await api("/api/status");
+      const el = (Date.now() - t0) / 1000;
+      const playing = s.now_playing && s.now_playing.id === item.id;
+      if (playing) started = true;
+      $("recState").textContent = `Recording · ${fmt(Math.min(el, total))} / ${fmt(total)}`;
+      $("recProgress").style.width = Math.min(100, 100 * el / total) + "%";
+      if (!playing && (started || el > 10)) {
+        const h = s.history.find(x => x.id === item.id);
+        if (h && h.result !== "finished") { await finish(); $("anaMsg").textContent = `Test didn't finish (${h.result}).`; return; }
+        if (h) break;
+      }
+    }
+    $("recState").textContent = "Letting it ring out…";
+    await sleep(4000);
+    const r = await finish();
+    if (r.hidden) $("anaMsg").textContent = "Page was hidden during the test; recording may have gaps.";
+    if (r.peak < -55) { $("anaMsg").textContent = "Mic barely heard anything — is the amp on?"; await sleep(2000); }
+    const blob = new Blob(chunks, {type: rec.mimeType || "audio/webm"});
+    await analyzeFile(blob, `phone-test.${(rec.mimeType || "").includes("mp4") ? "m4a" : "webm"}`);
+  } catch (e) {
+    if (REC) await finish();
+    $("anaMsg").textContent = "Test failed: " + e.message;
+  }
+}
+
+async function cancelTest() {
+  if (!REC) return;
+  REC.cancelled = true;
+  await api("/api/stop", {method: "POST"}).catch(() => {});
+  if (REC.rec.state !== "inactive") REC.rec.stop();
+  REC.stream.getTracks().forEach(t => t.stop());
+  REC.ac.close(); try { REC.wake && REC.wake.release(); } catch {}
+  REC = null;
+  $("recLive").hidden = true; $("recReady").hidden = false;
+  $("anaMsg").textContent = "Test cancelled.";
+}
+
+// ------------------------------------------------------------ test results
+const STATUS = {ok:"OK", out_of_tune:"out of tune", unreliable:"unreliable", dead:"dead"};
+let TEST = null;
+
+async function loadTests(select) {
+  const list = await api("/api/tests");
+  $("pastRow").hidden = !list.length;
+  if (!list.length) { $("anaResult").innerHTML = ""; return; }
+  $("pastTests").innerHTML = list.map(t =>
+    `<option value="${esc(t.name)}">${esc(fmtDate(t.created))}${t.current ? " · in use" : ""}</option>`).join("");
+  const pick = select || (list.find(t => t.current) || list[0]).name;
+  $("pastTests").value = pick;
+  renderTest(pick);
+}
+
+async function renderTest(name) {
+  const t = TEST = await api("/api/tests/" + encodeURIComponent(name));
+  const c = t.counts;
+  const chips = Object.entries(c).filter(([k, v]) => v && k !== "ok")
+    .map(([k, v]) => `<span class="pill s-${k}">${v} ${STATUS[k]}</span>`).join("");
+  const facts = [];
+  facts.push(`<b>Range</b> ${esc(t.range)} · tower ${t.tuning_cents >= 0 ? "+" : ""}${Math.round(t.tuning_cents)}¢ from A440`);
+  if (!t.in_order) facts.push(`<b>Wiring</b> not in pitch order (handled)`);
+  for (const [note, ws] of Object.entries(t.duplicates || {})) facts.push(`<b>Duplicate</b> ${esc(note)} on wires ${ws.join(" & ")}`);
+  const pl = t.pulse;
+  facts.push(pl.min_reliable_ms == null ? `<b>Pulse</b> nothing registered reliably — check wiring`
+    : `<b>Pulse</b> ${pl.min_reliable_ms} ms minimum → using ${pl.recommended_ms} ms`);
+  if (pl.dynamics_db != null) facts.push(pl.dynamics_db < 3 ? `<b>Loudness</b> fixed (pulse length makes no difference)`
+    : `<b>Loudness</b> varies ${pl.dynamics_db} dB with pulse length`);
+  facts.push(`<b>Re-strike</b> ${t.rearm.recommended_ms} ms minimum`);
+  const slow = t.wires.filter(w => w.latency_ms != null && Math.abs(w.latency_ms) >= 8);
+  if (slow.length) facts.push(`<b>Timing</b> ` + slow.map(w => `wire ${w.wire} ${w.latency_ms > 0 ? "+" : ""}${Math.round(w.latency_ms)} ms`).join(", ") + ` (compensated)`);
+
+  const changes = t.previous == null ? ""
+    : `<h2>Since last test</h2>` + (t.changes.length ? `<ul class="changes">${t.changes.map(x => `<li>• ${esc(x)}</li>`).join("")}</ul>`
+    : `<div class="muted">No changes</div>`);
+
+  const maxR = Math.max(...t.roughness.map(r => Math.max(r.tower, r.normal)), 1);
+  const bar = r => `<span class="lbl ${r.flag ? "flag" : ""}">${esc(r.name.replace(" + 8ve", ""))}</span>
+    <span class="bars"><div class="t ${r.flag ? "flag" : ""}" style="width:${100 * r.tower / maxR}%"></div>
+    <div class="n" style="width:${100 * r.normal / maxR}%"></div></span>`;
+  const within = t.roughness.filter(r => r.semitones <= 12), beyond = t.roughness.filter(r => r.semitones > 12);
+  const rough = `<div class="rough">${within.map(bar).join("")}</div>` +
+    (beyond.length ? `<div class="eng" style="font-size:11px; margin-top:12px">Plus an octave</div><div class="rough">${beyond.map(bar).join("")}</div>` : "");
+  const skipped = t.wires.filter(w => w.status === "out_of_tune" || w.status === "unreliable").map(w => w.wire);
+
+  $("anaResult").innerHTML = `<div class="result">
+    <div class="headline">${c.ok === 25 ? "All 25 wires OK" : `${c.ok} of 25 wires OK`}</div>
+    <div class="chips">${chips}</div>
+    <div class="row" style="margin-bottom:14px">${t.current ? `<span class="eng" style="font-size:12px">In use</span>`
+      : `<button class="primary small" data-n="${esc(t.name)}" onclick="adoptTest(this.dataset.n)">Use this profile</button>`}</div>
+    ${changes}
+    <div class="grid">${t.wires.map(w => `<div class="tile s-${w.status}" onclick="pickWire(${w.wire}, this)">
+      <div class="nt">${esc(w.note || "—")}</div><div class="wn">wire ${w.wire}</div>
+      <div class="ct">${w.status === "dead" ? "dead" : (w.cents >= 0 ? "+" : "") + Math.round(w.cents) + "¢"}</div></div>`).join("")}</div>
+    <div class="tiledetail" id="wireDetail"><span class="muted">Tap a wire for details</span></div>
+    <ul class="facts">${facts.map(f => `<li>${f}</li>`).join("")}</ul>
+    <h2>Interval harshness</h2>
+    <div class="legend"><span><i style="background:var(--gold)"></i>tower</span><span><i style="background:#5b5648"></i>normal instrument</span></div>
+    ${rough}
+    ${skipped.length ? `<div class="muted" style="margin-top:8px; font-size:12px">Wire${skipped.length > 1 ? "s" : ""} ${skipped.join(", ")} left out of these averages (not reliable or in tune).</div>` : ""}
+    <div class="row" style="margin-top:16px">
+      <span class="eng" style="font-size:12px">Soundbank</span>
+      <a class="btn" href="/api/soundbank/${encodeURIComponent(t.name)}.sf2" download>.sf2</a>
+      <a class="btn" href="/api/soundbank/${encodeURIComponent(t.name)}.sfz.zip" download>.sfz</a>
+      <span class="muted" style="font-size:12px">this tower's tones for MIDI software</span>
+    </div>
+    ${t.report_text ? `<details><summary>Full report</summary><pre>${esc(t.report_text)}</pre></details>` : ""}
+  </div>`;
+}
+
+function pickWire(n, el) {
+  document.querySelectorAll(".tile.sel").forEach(x => x.classList.remove("sel"));
+  el.classList.add("sel");
+  const w = TEST.wires[n - 1];
+  const bits = [`<b>Wire ${w.wire}</b> ${w.note ? esc(w.note) + " · " : ""}${STATUS[w.status]}`];
+  if (w.status !== "dead") {
+    bits.push(`${w.cents >= 0 ? "+" : ""}${w.cents.toFixed(1)}¢`);
+    if (w.latency_ms != null) bits.push(`${w.latency_ms >= 0 ? "+" : ""}${w.latency_ms.toFixed(1)} ms`);
+    if (w.t60_s != null) bits.push(`rings ${w.t60_s.toFixed(1)} s`);
+  }
+  bits.push(`heard ${esc(w.hits)}`);
+  $("wireDetail").innerHTML = bits.join(" · ") + (w.notes.length ? `<br><span class="muted">${esc(w.notes.join("; "))}</span>` : "");
+}
+
+async function adoptTest(name) {
+  if (!confirm("Use this profile? Songs are re-checked and the controller is updated.")) return;
+  try { await api(`/api/tests/${encodeURIComponent(name)}/adopt`, {method:"POST"}); refresh(); loadSongs(); loadTests(name); }
+  catch (e) { alert(e.message); }
+}
+
+refresh(); loadSongs(); loadSchedules(); loadTests();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

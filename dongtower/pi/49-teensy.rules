@@ -1,0 +1,4 @@
+# Lets the dialout group flash and talk to the Teensy; keeps ModemManager off its serial port.
+SUBSYSTEM=="usb", ATTRS{idVendor}=="16c0", MODE="0660", GROUP="dialout"
+KERNEL=="hidraw*", ATTRS{idVendor}=="16c0", MODE="0660", GROUP="dialout"
+KERNEL=="ttyACM*", ATTRS{idVendor}=="16c0", MODE="0660", GROUP="dialout", ENV{ID_MM_DEVICE_IGNORE}="1"

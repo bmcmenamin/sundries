@@ -1,0 +1,9 @@
+carillon_artifacts/
+midi_data/
+sim_out/
+.venv/
+.pio/
+__pycache__/
+*.pyc
+a.out
+.DS_Store
