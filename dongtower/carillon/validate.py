@@ -3,7 +3,8 @@
   fit       Rewrite a song into a NEW MIDI file the tower can play:
               1. key: try every shift in +-24 semitones; pick the one that leans least on
                  weak notes (tuning error, missed test strikes). The top voice counts double.
-              2. notes still off the instrument move by octaves onto a playable wire, or are
+              2. each part (track + channel) moves by whole octaves so it sits in range, then
+                 notes still off the instrument move by octaves onto a playable wire, or are
                  dropped if that pitch class isn't on the tower at all
               3. several notes on one wire at the same instant -> one strike
               4. re-strikes faster than the wire's re-arm time -> later one dropped
@@ -213,6 +214,24 @@ def _place(pitch, playable):
     return best or (None, DROP_COST, "drop")
 
 
+def _parts(strikes: list[Strike]) -> dict[tuple[int, int], list[Strike]]:
+    """Notes grouped by (track, channel): one instrument line."""
+    return {key: [s for s in strikes if (s.track, s.channel) == key]
+            for key in sorted({(s.track, s.channel) for s in strikes})}
+
+
+def _part_octave(part: list[Strike], shift: int, weight: dict, cost: dict) -> tuple[float, int, int]:
+    """(cost, |octaves|, octaves): the whole-octave move that suits this part best after `shift`.
+    Ties go to the smaller move."""
+    return min((sum(weight[id(s)] * cost[s.pitch + shift + 12 * k] for s in part), abs(k), k)
+               for k in range(-4, 5))
+
+
+def _part_name(mf: mido.MidiFile, track: int, channel: int) -> str:
+    names = (m.name for m in mf.tracks[track] if m.type == "track_name")
+    return f"{next(names, f'track {track}')} (channel {channel + 1})"
+
+
 def fit(midi_path, profile: Profile, out_path, transpose: int | None = None) -> FitResult:
     strikes, mf, warns = read_notes(midi_path)
     fr = FitResult(n_in=len(strikes))
@@ -227,23 +246,31 @@ def fit(midi_path, profile: Profile, out_path, transpose: int | None = None) -> 
     for s in strikes:
         sounding = [o for o in strikes if o.t <= s.t + 0.02 and o.t + max(o.dur, 0.05) > s.t]
         weight[id(s)] = 2.0 if s.pitch >= max(o.pitch for o in sounding) else 1.0
+    parts = _parts(strikes)
+    cost = {p: _place(p, playable)[1] for p in range(-80, 220)}    # by tower pitch, for speed
     if transpose is None:
-        transpose = min((sum(weight[id(s)] * _place(s.pitch + sh, playable)[1] for s in strikes), abs(sh), sh)
+        transpose = min((sum(_part_octave(part, sh, weight, cost)[0] for part in parts.values()), abs(sh), sh)
                         for sh in range(-24, 25))[2]
     fr.transpose = transpose
 
-    # 2. place notes
+    # 2. each part (track + channel) moves by whole octaves to sit in range; then notes
+    # still off the instrument move one by one
+    octaves = {key: _part_octave(part, transpose, weight, cost)[2] for key, part in parts.items()}
+    fr.changes += [{"kind": "part", "msg": f"{_part_name(mf, *key)}: moved {abs(k)} octave{'s' * (abs(k) > 1)} "
+                                            f"{'up' if k > 0 else 'down'}"}
+                   for key, k in sorted(octaves.items()) if k]
     new_pitch, delete = {}, set()
     kept = []
     for s in strikes:
-        tp, _, how = _place(s.pitch + transpose, playable)
+        shifted = s.pitch + transpose + 12 * octaves[s.track, s.channel]
+        tp, _, how = _place(shifted, playable)
         if how == "drop":
-            fr.changes.append({"kind": "dropped", "msg": f"{_where(mf, s)}: {note_name(s.pitch + transpose)} "
+            fr.changes.append({"kind": "dropped", "msg": f"{_where(mf, s)}: {note_name(shifted)} "
                                                          "isn't on the tower in any octave"})
             delete |= {s.on_ref, s.off_ref}
             continue
         if how == "octave":
-            fr.changes.append({"kind": "octave", "msg": f"{_where(mf, s)}: {note_name(s.pitch + transpose)} "
+            fr.changes.append({"kind": "octave", "msg": f"{_where(mf, s)}: {note_name(shifted)} "
                                                         f"-> {note_name(tp)}"})
         s.tower_pitch, s.wire = tp, playable[tp].wire
         kept.append(s)
@@ -322,7 +349,7 @@ def fit_summary(fr: FitResult, name: str, out_name: str, max_lines: int = 25) ->
          f"  transpose {fr.transpose:+d}, {moved} moved by octave, {lost} dropped; {fr.n_kept}/{fr.n_in} notes kept"]
     if fr.n_in and lost > 0.2 * fr.n_in:
         L.append(f"  heavily altered ({lost} of {fr.n_in} notes dropped) -- listen before using")
-    order = {"dropped": 0, "rearm": 1, "octave": 2}
+    order = {"part": -1, "dropped": 0, "rearm": 1, "octave": 2}
     for c in sorted(fr.changes, key=lambda c: order.get(c["kind"], 3))[:max_lines]:
         L.append(f"    [{c['kind']}] {c['msg']}")
     if len(fr.changes) > max_lines:

@@ -22,8 +22,8 @@ From your Mac (see [DEPLOY.md](DEPLOY.md) for imaging the Pi, updates and flashi
 make setup
 ```
 
-This installs what's needed, names the Pi **dongtower**, sets up the service and
-reboots. Then open **https://dongtower.local** on anything on the wifi (plain
+This installs what's needed, names the Pi **carillon**, sets up the service and
+reboots. Then open **https://carillon.local** on anything on the wifi (plain
 `http://` redirects there). The name works with no router or DNS changes:
 the Pi announces it on the local network (mDNS). It's still worth reserving a
 fixed IP for the Pi in your router, for the phone line and anything else that
@@ -31,9 +31,9 @@ uses the IP.
 
 HTTPS is needed so the phone can record the tower test (phone browsers only allow
 the microphone on HTTPS pages). The Pi makes its own certificate, covering
-`dongtower.local` and its current IP addresses, and replaces it automatically if
+`carillon.local` and its current IP addresses, and replaces it automatically if
 the name or IP changes. Browsers warn about it; tap through. To get rid of the
-warning for good, open `http://dongtower.local/tower.crt` on the phone and install
+warning for good, open `http://carillon.local/tower.crt` on the phone and install
 it as a trusted certificate (iPhone: install the profile, then turn it on under
 Settings → General → About → Certificate Trust Settings). Or put a real certificate
 at `~/carillon-data/tls/cert.pem` and `key.pem`, which is never replaced. `/api/*`
@@ -44,8 +44,9 @@ To try it with no hardware: `python -m carillon serve --fake --port 8080 --https
 The page takes its colours and lettering from the tower's control panel. It shows
 a status line in the header (amber or red only when something needs attention:
 controller offline, clock not set, no tower test yet, wires needing attention),
-now playing with STOP / skip, the queue, a song dropdown, schedules (one-off or
-daily), the tower test with its results, recent plays, and firmware messages.
+now playing with STOP / skip, the queue, a song search box, one-time schedules, and a
+Library page for editing artist/title/version/file name and ingesting new MIDI files. A
+Debug button reveals the tower test with its results, the pin bench and firmware messages.
 
 **Songs** live on the Pi in `<data>/songs/` (`.mid`, `.midi`, `.kar`); copy them in
 over the network or a USB stick, and there's no upload from the page. Every file is
@@ -80,21 +81,47 @@ Behaviour worth knowing:
   Teensy's EEPROM. The Pi also re-pushes whenever the
   Teensy reconnects.
 - Every refusal from the firmware (re-arm, disabled, watchdog guard) is logged, and
-  the history shows a count per song.
+  the page's Firmware Messages list (in Debug mode) shows the latest, and `/api/status`
+  keeps a count per song in its history.
 - There's no login: anyone on the wifi can use the page.
-- Phone-line hook: `POST /api/queue {"song": "...", "source": "phone"}`.
+- `POST /api/queue/random {"source": "phone"}` queues a random playable song, avoiding
+  the last different songs queued or played within a day: up to 20 of them, or half the
+  number of playable songs in the library if that is fewer (if that rules out every playable song, the one
+  from longest ago). History is forgotten when the server
+  restarts.
+
+## Dial-a-Dong (phone line)
+
+`phone/` runs Asterisk on the Pi, logged into voip.ms as one more sub-account
+(internal extension 2, so **102**; rotary phones dial `2`). It answers, plays the
+dong, hangs up, waits 1 s and asks the server for a random song. Hanging up
+early still counts. The house phone rings the barn as soon as it's lifted, so it
+has no easy way to call the tower; the barn phone and Linphone do. Nothing blocks
+other callers, and only your own voip.ms sub-accounts can reach the extension.
+
+Setup, once:
+1. In voip.ms create a sub-account for the tower with internal extension `2`.
+2. `make phone`. The first run stops and tells you to fill in
+   `~/carillon-data/phone/phone.env` on the Pi (sub-account name and password).
+3. `make phone` again. It builds Asterisk from source (Debian 13 has no package;
+   several minutes), converts the dong sound and starts the `dialadong` service.
+
+`DONG=/path/to/sound.mp3 make phone` uses a different sound (it isn't kept in the
+repo). `make logs` shows the phone line too. Asterisk is updated by hand: change the
+version and checksum in `phone/build_asterisk.sh`. `make phone-test` places a real
+call through it in a Debian 13 container, against a stand-in for voip.ms.
 
 ## Firmware
 
-See `firmware/PROTOCOL.md`. **Check `WIRE_PINS` in `firmware/src/main.cpp` against
-your perfboard before flashing.** Flash with `make flash` (see [DEPLOY.md](DEPLOY.md)).
+See `firmware/PROTOCOL.md` and the wiring in `firmware/WIRING.md` (Teensy → relay modules →
+ribbon). **Check `WIRE_PINS` in `firmware/src/main.cpp` against your wiring before flashing.** Flash with `make flash` (see [DEPLOY.md](DEPLOY.md)).
 `make test` runs the firmware host tests and the Pi tests.
 
 ## Command-line tools
 
 ```
 python -m carillon testseq        testseq.json
-python -m carillon default-profile profile.json --base-midi 55
+python -m carillon default-profile profile.json --base-midi 67
 python -m carillon analyze        recording.m4a testseq.json profile.json
 python -m carillon fit            originals/*.mid --profile profile.json --out-dir songs/   # or -o out.mid
 python -m carillon validate       songs/*.mid --profile profile.json [--json report.json]
@@ -118,7 +145,7 @@ is the dead-note check.
 ### Fit and validate: two separate steps
 
 **`carillon fit`** rewrites a song into a **new** MIDI file the tower can play.
-The original is never touched, and the default output is `<name>.tower.mid`.
+The original is never touched, and the default output is `<name>.auto-arranged.mid`.
 1. Picks the key (see below).
 2. Moves notes the tower can't reach by octaves onto playable wires. Notes whose
    pitch class doesn't exist on any working wire are dropped.
@@ -142,7 +169,7 @@ Drums are ignored in both steps.
 validate and says how many are hidden because they need fitting. After a new tower
 test, songs are re-checked but never rewritten. A song that used a wire that has
 since died shows as needing a refit, and you decide when to refit it.
-`carillon render` and the page's Preview also play the file as written. The Pi
+`carillon render` also plays the file as written. The Pi
 fires each wire early by its measured latency.
 
 `fit`'s key choice looks only at the **notes themselves**, never at intervals. Each wire gets
@@ -168,8 +195,9 @@ tower.
 - One key per wire. Keys the tower can't play are **silent**, so you hear at once
   when a part falls off the instrument. Velocity is ignored, like the tower. Notes
   ring out on their own after key-up.
-- **Preview** on the phone page plays the selected song exactly as the tower will,
-  i.e. the file as written. Same from the command line: `python -m carillon render song.mid out.wav --profile profile.json`.
+- **Previews** play a song exactly as the tower will, i.e. the file as written. The page no
+  longer has a button for it (the `/api/songs/<name>/preview.wav` endpoint remains); from the
+  command line: `python -m carillon render song.mid out.wav --profile profile.json`.
 - Before any tower test, the soundbank uses a generic tine sound.
 - `tests/verify_soundfont.py` loads the SoundFont in FluidSynth and checks every
   key's pitch, silent keys, velocity and ring-out.

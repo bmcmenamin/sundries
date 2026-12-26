@@ -10,16 +10,24 @@ context for continuing development.
 - Schulmerich electromechanical carillon: a small solenoid strikes a metal tine,
   amplified to the tower. These are not cast bells. The amp is turned on by hand at
   the tower, so there are no quiet hours in software.
-- 25 notes. Exact range is unknown until the first tower test (default assumption:
-  G3–G5 chromatic, `--base-midi 55`).
-- Note lines idle at 18 V and trigger when grounded. Holding a line grounded gives **one** chime,
-  so the firmware sends pulses.
+- 25 notes, chromatic starting at G (stated 2026-12-24; heard notes say G4, so G4–G6, `--base-midi 67`).
+- Note lines idle at **-18 V** (relative to ribbon wire 28) and trigger when pulled to ground.
+  Each line drives its solenoid **directly**: ~100 Ω coil, **0.2–0.35 A** (measured 2026-12-12 on
+  the 10 A range, several notes). Holding a line grounded gives **one** chime, so the firmware sends pulses.
 - 40-pin ribbon from the original keyboard: notes on wires 1–25, ground on wire 28.
-- Interface: Teensy 4.1 → PC847 optocouplers, on several small perfboards (not a
-  strip breadboard). Components were still arriving as of 2026-12-08.
+- Interface: Teensy 4.1 → **relay modules** (decided 2026-12-12; four 8-channel 5 V boards, separate
+  ~3 A 5 V supply, contact between note line and wire 28). The PC847 optocouplers on the perfboards
+  cannot switch 0.2–0.35 A (50 mA max) and never worked on the tower; they are retired.
+  Firmware drives a relay input LOW for "on" and releases the pin for "off" (`RELAY_OPEN_DRAIN`).
+  Wiring, pin table and bring-up order: `firmware/WIRING.md`.
+  Wired and tested 2026-12-24: the tower test found 15 ms is the shortest pulse that always sounded,
+  so the default pulse is 30 ms. Wire→pin map measured; see `firmware/WIRING.md`.
 - Pi 5 (4 GB) runs the server. The amp's output is a weird high-voltage signal:
   **don't tap it**. Tower tests use a phone microphone.
-- Rotary phone line via a Grandstream ATA (not wired up yet).
+- Phones: rotary phones on Grandstream HT801V2 ATAs (house, barn) and Linphone on Brenton's
+  cell, all voip.ms sub-accounts. Rotary phones dial `N` to reach internal extension `10N`.
+  Tower = 102 (dial 2); chatbot = 104 (dial 4, not built). The house ATA rings the barn on
+  lifting, on purpose kept that way: only barn and Linphone should have an easy path to the tower.
 
 ## Decisions Brenton made (keep these)
 - **Firmware has hard limits, separate from the validator.** Compile-time ceilings in the firmware;
@@ -38,7 +46,7 @@ context for continuing development.
 - Songs live in `~/carillon-data/songs` on the Pi. **No upload from the web page**:
   songs are picked from a dropdown.
 - The web page is HTTPS by default (self-made certificate; HTTP redirects to it; `/api/*`
-  still works on HTTP for local scripts). The Pi is named **dongtower**, so the address is `https://dongtower.local`.
+  still works on HTTP for local scripts). The Pi is named **carillon**, so the address is `https://carillon.local`.
 - Tower test on the phone: one button records with the page's own microphone access,
   plays the test, stops by itself, uploads, and shows results. Keep the on-page text minimal.
 - **Look and feel:** a normal web app that takes *cues* from the tower's control panel
@@ -52,8 +60,9 @@ context for continuing development.
 ## Status (2026-12-08)
 Built and tested against a **simulated** tower. Nothing has run on real hardware yet.
 - `firmware/`: core logic passes 80 host tests (`firmware/test`). Cross-compiles against
-  the Teensy 4 core; never flashed. **`WIRE_PINS` in `src/main.cpp` is a guess.**
-  Check it against the perfboard (and `ACTIVE_HIGH`).
+  the Teensy 4 core; flashed 2026-12-11. `WIRE_PINS` was measured on the perfboard with the bench firmware (`make bench`).
+  The pin table came from the optocoupler board; re-check it once the relay modules are wired.
+  First real tower tests (2026-12-11/12): nothing sounded; traced to optos too small for the coil current.
 - Pi server + page: `tests/test_pi.py` (fake Teensy) passes end to end.
   `tests/test_record_browser.py` runs the one-button test in headless Chrome with
   simulated tower audio as the mic (~3 min). Never tried on a real phone.
@@ -63,12 +72,13 @@ Built and tested against a **simulated** tower. Nothing has run on real hardware
   silent keys, velocity ignored, natural ring-out.
 
 ## Next steps
-1. Check `WIRE_PINS`, flash the Teensy, run `pi/setup.sh` on the Pi.
+1. Done 2026-12-11: `WIRE_PINS` measured, Teensy flashed, Pi set up (ssh carillon, key + narrow sudo rule for the service).
 2. First real tower test from the phone. Then sanity-check the analyzer on real
    tines (its thresholds were tuned on simulated audio) and the resynthesized
    soundbank against the real sound.
-3. Phone line: Grandstream ATA → something on the Pi that maps dialled numbers to
-   `POST /api/queue {"song": ..., "source": "phone"}`.
+3. Phone line: built in `phone/` (Asterisk from source on the Pi → `POST /api/queue/random`),
+   tested only in a container (`make phone-test`). Install with `make phone` once the Pi is
+   plugged in. Then the chatbot line on 104 (Asterisk AudioSocket; not designed yet).
 4. Karaoke catalog arranger (planned, not started): find the melody from the lyric-aligned
    track in .kar files, find the chorus where the title appears in the lyrics, cut
    ~30 s, keep a sparse bass, then `fit` → validate → preview → quick human rating.

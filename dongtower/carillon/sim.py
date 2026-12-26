@@ -43,7 +43,7 @@ def make_tower(seed: int = 1, base_midi: int = 55) -> dict:
         "midi": midi, "cents": cents.round(1).tolist(),
         "latency_ms": latency.round(1).tolist(), "rearm_ms": rearm.round(0).tolist(),
         "level_db": level.round(1).tolist(),
-        "dead": [5], "flaky": {20: 0.5},              # wire 5 dead; wire 20 misses ~half
+        "dead": [5], "flaky": {20: 0.28},             # wire 5 dead; wire 20 misses its first strike (seed 2) but not its second
         "min_pulse_ms": 6.0,
         "clock_ratio": 1.00004,                       # phone vs Pi clock
         "lead_in_s": 3.7,                             # phone started recording early

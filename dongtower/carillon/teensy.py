@@ -100,11 +100,8 @@ class SerialLink(LinkBase):
                 self._ser = serial.Serial(port, self.baud, timeout=0.2)
                 self.connected = True
                 log.info("teensy connected on %s", port)
-                try:
-                    pong = self.command("PING")
-                    self.version = next((l[5:] for l in pong if l.startswith("PONG")), None)
-                except Exception:
-                    pass
+                # Asked from another thread: replies are only collected by the loop below.
+                threading.Thread(target=self._identify, args=(self._ser,), daemon=True, name="teensy-ping").start()
                 buf = b""
                 while True:
                     chunk = self._ser.read(256)
@@ -124,6 +121,19 @@ class SerialLink(LinkBase):
                 pass
             self._ser = None
             time.sleep(1)
+
+    def _identify(self, ser, attempts: int = 8) -> None:
+        """Ask for the firmware version. A board that has just been reset may not be listening yet."""
+        for attempt in range(attempts):
+            if self._ser is not ser:               # reconnected meanwhile
+                return
+            try:
+                pong = self.command("PING")
+            except Exception:
+                continue
+            self.version = next((l[5:] for l in pong if l.startswith("PONG")), None)
+            return
+        log.warning("teensy didn't answer PING")
 
     def _dispatch(self, line: str):
         if not line:

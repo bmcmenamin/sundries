@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f1e1a">
+<title>DongTower · Library</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header><div class="in">
+  <h1>Library</h1>
+  <span class="clock" id="count"></span>
+  <a class="nav" href="/">← Dong-Tower</a>
+</div></header>
+<main class="wide">
+<section>
+  <div class="row">
+    <input id="filter" placeholder="Filter" autocomplete="off" style="flex:1 1 200px">
+    <button id="refresh" title="Rescan the songs folder" aria-label="Rescan the songs folder">↻</button>
+  </div>
+  <div id="msg" class="muted" style="margin:8px 0"></div>
+  <ul class="list" id="results" style="margin-bottom:12px"></ul>
+  <table class="sheet">
+    <thead><tr><th>Artist</th><th>Title</th><th>Version</th><th>File</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const json = body => ({headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+async function api(url, opts = {}) {
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+let rows = [];
+
+function render() {
+  $("rows").innerHTML = rows.map((r, i) => `<tr data-i="${i}">
+    <td><input data-f="artist" value="${esc(r.artist)}"></td>
+    <td><input data-f="title" value="${esc(r.title)}"></td>
+    <td><input data-f="version" class="num" type="number" min="1" value="${esc(r.version)}"></td>
+    <td><input data-f="filename" value="${esc(r.filename)}"></td></tr>`).join("");
+  $("count").textContent = `${rows.length} song${rows.length === 1 ? "" : "s"}`;
+  applyFilter();
+}
+
+function applyFilter() {
+  const words = $("filter").value.toLowerCase().split(/\s+/).filter(Boolean);
+  document.querySelectorAll("#rows tr").forEach(tr => {
+    const r = rows[+tr.dataset.i], text = `${r.artist} ${r.title} ${r.filename}`.toLowerCase();
+    tr.hidden = !words.every(w => text.includes(w));
+  });
+}
+
+async function load() {
+  rows = await api("/api/library");
+  render();
+}
+
+// Saving happens when a cell is left. A new file name renames the file.
+$("rows").addEventListener("change", async e => {
+  const tr = e.target.closest("tr"), i = +tr.dataset.i, old = rows[i];
+  const typed = Object.fromEntries([...tr.querySelectorAll("input")].map(input => [input.dataset.f, input.value]));
+  const body = {...typed, version: typed.version === "" ? null : Number(typed.version)};
+  try {
+    await api("/api/library/" + encodeURIComponent(old.filename), {method: "PUT", ...json(body)});
+    rows[i] = {...old, ...body};
+    $("msg").textContent = "";
+    tr.className = "saved";
+  } catch (err) {
+    $("msg").textContent = err.message;
+    tr.querySelectorAll("input").forEach(input => { input.value = old[input.dataset.f] ?? ""; });
+    tr.className = "failed";
+  }
+  setTimeout(() => { tr.className = ""; }, 900);
+});
+
+$("filter").addEventListener("input", applyFilter);
+
+// Refresh: new raw files in the Pi's uploaded/ folder are simplified and fitted (this takes a
+// while for big songs, so it runs in the background and we poll), then the songs folder is rescanned.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const showResults = list => {
+  $("results").innerHTML = list.map(r =>
+    `<li><div class="grow"><div class="name">${esc(r.source)}</div><div class="meta">${esc(r.detail)}</div></div>
+     <span class="badge ${esc(r.status)}">${esc(r.status)}</span></li>`).join("");
+};
+
+$("refresh").addEventListener("click", async () => {
+  $("refresh").disabled = true;
+  try {
+    let job = await api("/api/library/refresh", {method: "POST"});
+    while (job.state === "running") {
+      $("msg").textContent = job.total ? `Processing ${Math.min(job.done + 1, job.total)} of ${job.total}: ${job.current ?? ""}` : "Scanning…";
+      showResults(job.results);
+      await sleep(1000);
+      job = await api("/api/library/refresh");
+    }
+    if (job.state === "failed") throw new Error(job.error);
+    showResults(job.results);
+    await load();
+    const note = job.total && job.assumed ? " Fitted to the assumed tower range (no tower test yet)." : "";
+    $("msg").textContent = `Done: ${job.total} file${job.total === 1 ? "" : "s"} processed, ${job.added} new in the library, ${job.removed} gone.${note}`;
+  } catch (err) { $("msg").textContent = err.message; }
+  $("refresh").disabled = false;
+});
+
+load().catch(err => { $("msg").textContent = err.message; });
+</script>
+</body>
+</html>

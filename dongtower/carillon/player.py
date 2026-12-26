@@ -19,6 +19,11 @@ from .teensy import LinkBase
 log = logging.getLogger("carillon.player")
 _ids = itertools.count(1)
 
+RING_S = 1.5   # an item isn't finished until its last tine has had this long
+GAP_S = 5.0    # quiet between the last strike of one item and the start of the next
+NO_REPEAT_S = 24 * 3600     # a random pick avoids a song played this recently...
+NO_REPEAT_SONGS = 20        # ...if it is also among this many latest songs
+
 
 @dataclass
 class Item:
@@ -50,6 +55,7 @@ class Player:
         self.history: collections.deque[dict] = collections.deque(maxlen=50)
         self._cv = threading.Condition()
         self._abort = threading.Event()
+        self._quiet_until = 0.0             # monotonic; nothing new starts before this
         self._thread = threading.Thread(target=self._run, daemon=True, name="player")
         self._thread.start()
 
@@ -57,6 +63,15 @@ class Player:
     def enqueue(self, item: Item, front: bool = False) -> Item:
         with self._cv:
             (self.queue.appendleft if front else self.queue.append)(item)
+            self._cv.notify()
+        log.info("queued %s (%s)", item.title, item.source)
+        return item
+
+    def enqueue_scheduled(self, item: Item) -> Item:
+        """Play next, ahead of the queue but behind scheduled items already waiting."""
+        with self._cv:
+            waiting = itertools.takewhile(lambda i: i.source == "schedule", self.queue)
+            self.queue.insert(sum(1 for _ in waiting), item)
             self._cv.notify()
         log.info("queued %s (%s)", item.title, item.source)
         return item
@@ -79,6 +94,17 @@ class Player:
                     return True
         return False
 
+    def recent_songs(self, limit: int = NO_REPEAT_SONGS) -> list[str]:
+        """What a random pick should avoid: the last `limit` different songs queued, playing or
+        played, newest first, leaving out plays older than NO_REPEAT_S. Test sequences have no song."""
+        since = time.time() - NO_REPEAT_S
+        with self._cv:
+            queued = [i.song for i in reversed(self.queue)]
+            current = [self.current.song] if self.current else []
+            played = [h["song"] for h in reversed(self.history) if h["ended_at"] >= since]
+        different = dict.fromkeys(song for song in queued + current + played if song)   # keeps the order
+        return list(different)[:limit]
+
     def status(self) -> dict:
         with self._cv:
             cur = None
@@ -92,8 +118,9 @@ class Player:
     def _run(self):
         while True:
             with self._cv:
-                while not self.queue:
-                    self._cv.wait()
+                # the item is chosen only after the gap, so a schedule that fires during it goes first
+                while not self.queue or time.monotonic() < self._quiet_until:
+                    self._cv.wait(self._quiet_until - time.monotonic() if self.queue else None)
                 item = self.queue.popleft()
                 self.current, self.started_at = item, time.monotonic()
                 self._abort.clear()
@@ -109,6 +136,7 @@ class Player:
                 self.history.append({**item.brief(), "result": result, "ended_at": time.time(),
                                      "firmware_refusals": self.link.counters["DROP"] + self.link.counters["GUARD"] - drops_before})
                 self.current = self.started_at = None
+                self._quiet_until = time.monotonic() + (GAP_S - RING_S) / self.speed
 
     def _wait_until(self, deadline: float) -> bool:
         """Sleep until deadline (monotonic); False if aborted. Spins the last ~1.5 ms for precision."""
@@ -136,6 +164,5 @@ class Player:
                 self.link.test_strike(s["wire"], s["pulse_ms"])
             else:
                 self.link.strike(s["wire"])
-        # let the last tine ring before the next item
-        self._wait_until(time.monotonic() + 1.5 / self.speed)
+        self._wait_until(time.monotonic() + RING_S / self.speed)
         return "finished"

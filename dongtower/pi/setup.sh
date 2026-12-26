@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One-time Pi setup. Run from the project folder:  bash pi/setup.sh
-# Safe to run again. Afterwards the page is at https://dongtower.local
+# Safe to run again. Afterwards the page is at https://carillon.local
 set -euo pipefail
-NAME=dongtower
+NAME=carillon
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 USER_NAME="$(id -un)"
 

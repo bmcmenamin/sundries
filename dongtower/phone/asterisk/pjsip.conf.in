@@ -1,0 +1,56 @@
+; Template: install.sh fills in the ${...} values from phone.env.
+; The Pi logs into voip.ms like one more phone; nothing is forwarded on the router.
+
+[global]
+type = global
+user_agent = dial-a-dong
+
+[transport-udp]
+type = transport
+protocol = udp
+; the house and barn adapters already use 5060 and 5062 behind the same router
+bind = 0.0.0.0:5064
+
+[tower]
+type = registration
+outbound_auth = tower
+server_uri = sip:${PHONE_SERVER}
+client_uri = sip:${TOWER_USER}@${PHONE_SERVER}
+contact_user = dong
+expiration = 120
+retry_interval = 60
+forbidden_retry_interval = 600
+max_retries = 100000
+; tags the registration so incoming calls are matched back to this endpoint
+line = yes
+endpoint = tower
+
+[tower]
+type = auth
+auth_type = userpass
+username = ${TOWER_USER}
+password = ${TOWER_PASSWORD}
+
+[tower]
+type = aor
+contact = sip:${TOWER_USER}@${PHONE_SERVER}
+; keeps the router's NAT mapping open
+qualify_frequency = 30
+
+[tower]
+type = endpoint
+context = tower
+disallow = all
+allow = ulaw
+outbound_auth = tower
+aors = tower
+from_user = ${TOWER_USER}
+direct_media = no
+rtp_symmetric = yes
+force_rport = yes
+rewrite_contact = yes
+
+[tower]
+type = identify
+endpoint = tower
+match = ${PHONE_HOST}

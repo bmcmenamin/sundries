@@ -8,9 +8,11 @@ health check.
 
 Sections
   sync    irregular strikes on one wire, so alignment can't lock on the wrong beat
-  scan    every wire, `repeats` times -> pitch, level, partials, relative latency, dead notes
-  pulse   a few wires at shrinking pulse lengths -> shortest pulse the tower registers
-  rearm   strike pairs on a few wires with shrinking gaps -> fastest re-strike per wire
+  scan    four chromatic scales (up, down, up, down) -> pitch, delay, level, dead notes
+  rearm   pairs of strikes on one mid-range wire with shrinking gaps -> the global re-arm time
+
+The pulse sweep was dropped (2026-12-26): the pulse is fixed at SCAN_PULSE_MS. The analyzer
+still reads a pulse section if an older sequence file has one.
 """
 from __future__ import annotations
 
@@ -19,53 +21,46 @@ from pathlib import Path
 
 from . import NUM_WIRES
 
+VERSION = 4
 SYNC_WIRE = 13
 SYNC_OFFSETS = [0.0, 0.35, 1.25, 1.55, 2.80]          # deliberately uneven
-PULSE_STEPS_MS = [40, 25, 15, 10, 7, 5, 3, 2, 1]
-REARM_GAPS_MS = [500, 350, 250, 180, 130, 100, 75, 55, 40, 30]
-SWEEP_WIRES = [1, 13, 25]                              # low / mid / high
-SCAN_PULSE_MS = 40                                     # comfortably long for the scan
-REARM_PULSE_MS = 20   # gaps are start-to-start, so the release time is gap - pulse
+SCAN_PULSE_MS = 40
+REARM_WIRE = 14                                        # mid-range, even wire: the one note swept for the global re-arm
+REARM_GAPS_MS = [500, 350, 250, 180, 130, 100, 75, 55, 40, 30]   # strike-start to strike-start
+REARM_PULSE_MS = 20
 
 
-def build(repeats: int = 3, scan_spacing: float = 1.0, sweep_wires=SWEEP_WIRES) -> dict:
-    ev = []
-    t = 0.0
-
-    def add(wire, pulse, section, **tag):
-        ev.append({"t": round(t, 4), "wire": wire, "pulse_ms": pulse,
-                   "section": section, **tag})
-
-    for off in SYNC_OFFSETS:
-        t = off
-        add(SYNC_WIRE, SCAN_PULSE_MS, "sync")
-    t = SYNC_OFFSETS[-1] + 2.5
-
-    for r in range(repeats):
-        for w in range(1, NUM_WIRES + 1):
-            add(w, SCAN_PULSE_MS, "scan", rep=r)
-            t += scan_spacing
-    t += 1.5
-
-    # wires interleaved so the same tine is never re-struck while still loud
-    for p in PULSE_STEPS_MS:
-        for w in sweep_wires:
-            add(w, p, "pulse")
-            t += 1.0
-    t += 1.0
-
-    for g in REARM_GAPS_MS:
-        for w in sweep_wires:
-            add(w, REARM_PULSE_MS, "rearm", pair="a", gap_ms=g)
-            t += g / 1000
-            add(w, REARM_PULSE_MS, "rearm", pair="b", gap_ms=g)
-            t += 1.2
-    duration = t + 2.0
-    return {"version": 1, "num_wires": NUM_WIRES, "duration_s": round(duration, 3),
-            "repeats": repeats, "scan_spacing_s": scan_spacing, "events": ev}
+def build(repeats: int = 4, scan_spacing: float = 1.0) -> dict:
+    """Sync strikes, then `repeats` chromatic scales, alternately up and down."""
+    sync = [{"t": off, "wire": SYNC_WIRE, "pulse_ms": SCAN_PULSE_MS, "section": "sync"}
+            for off in SYNC_OFFSETS]
+    start = SYNC_OFFSETS[-1] + 2.5
+    wires = range(1, NUM_WIRES + 1)
+    scan = [{"t": round(start + (r * NUM_WIRES + i) * scan_spacing, 4), "wire": w,
+             "pulse_ms": SCAN_PULSE_MS, "section": "scan", "rep": r}
+            for r in range(repeats)
+            for i, w in enumerate(wires if r % 2 == 0 else reversed(wires))]
+    rearm_start = start + repeats * NUM_WIRES * scan_spacing + 1.5
+    # pair k starts after every earlier pair has finished and its tine has had 1.2 s to quieten
+    pair_starts = [rearm_start + sum(g / 1000 + 1.2 for g in REARM_GAPS_MS[:k]) for k in range(len(REARM_GAPS_MS))]
+    rearm = [{"t": round(t0 + dt, 4), "wire": REARM_WIRE, "pulse_ms": REARM_PULSE_MS,
+              "section": "rearm", "pair": pair, "gap_ms": g}
+             for t0, g in zip(pair_starts, REARM_GAPS_MS)
+             for pair, dt in (("a", 0.0), ("b", g / 1000))]
+    duration = pair_starts[-1] + REARM_GAPS_MS[-1] / 1000 + 3.2
+    return {"version": VERSION, "num_wires": NUM_WIRES, "duration_s": round(duration, 3),
+            "repeats": repeats, "scan_spacing_s": scan_spacing, "events": sync + scan + rearm}
 
 
 def save(path: str | Path, **kw) -> dict:
     m = build(**kw)
     Path(path).write_text(json.dumps(m, indent=1))
     return m
+
+
+def is_current(path: str | Path) -> bool:
+    """True if the file on disk is the sequence this code would write."""
+    try:
+        return json.loads(Path(path).read_text()).get("version") == VERSION
+    except (OSError, ValueError):
+        return False

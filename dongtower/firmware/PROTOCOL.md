@@ -14,7 +14,7 @@ needs reflashing to change them.
 Runtime values are clamped into the ceilings, and the reply says when that
 happened. A line held past 100 ms (+1 ms) is forced off and reported as `GUARD`.
 A hardware watchdog resets the board if the loop hangs. Pins come up
-high-impedance on reset, so the optocouplers are off and every line is idle.
+high-impedance on reset, so the relays are off and every line is idle (see WIRING.md).
 
 ## MIDI
 
@@ -48,7 +48,7 @@ Lines the board sends unprompted:
 
 ## Before flashing
 
-Check `WIRE_PINS` and `ACTIVE_HIGH` in `src/main.cpp` against the perfboard.
+Check `WIRE_PINS` and `RELAY_OPEN_DRAIN` in `src/main.cpp` against the wiring in `WIRING.md`.
 The default is pins 0–12 → wires 1–13 and pins 14–25 → wires 14–25, with pin 13
 left for the onboard LED, which blinks on each strike.
 

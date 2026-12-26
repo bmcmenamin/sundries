@@ -1,0 +1,15 @@
+[Unit]
+Description=Dial-a-Dong phone line (Asterisk)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=asterisk
+Group=asterisk
+RuntimeDirectory=asterisk
+ExecStart=/usr/sbin/asterisk -f -C /etc/asterisk-dongtower/asterisk.conf
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

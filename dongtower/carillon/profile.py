@@ -22,7 +22,7 @@ PLAYABLE = ("ok", "out_of_tune", "unreliable")
 
 # Fallbacks used when a profile has no measured timing yet. Deliberately
 # conservative; the analyzer replaces them with measured values.
-DEFAULT_PULSE_MS = 40.0
+DEFAULT_PULSE_MS = 30.0   # 2x the 15 ms shortest pulse that always sounded (tower test 2026-12-24)
 DEFAULT_REARM_MS = 250.0
 
 

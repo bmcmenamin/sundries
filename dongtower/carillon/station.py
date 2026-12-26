@@ -14,6 +14,7 @@ from __future__ import annotations
 import itertools
 import json
 import logging
+import random
 import shutil
 import sqlite3
 import subprocess
@@ -22,8 +23,9 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import testseq
-from .player import Item, Player
+from . import ingest, testseq
+from .library import Library
+from .player import NO_REPEAT_SONGS, Item, Player
 from .profile import Profile, default_profile, note_name
 from .teensy import LinkBase
 from . import validate as V
@@ -45,26 +47,44 @@ def clock_synced() -> bool | None:
     return None
 
 
+def freshest_first(names: list[str], recent: list[str]) -> list[str]:
+    """names with never-recent ones first (random order), then from longest ago to newest.
+    recent is newest first and may repeat."""
+    age = {name: i for i, name in reversed(list(enumerate(recent)))}   # newest mention wins
+    return sorted(random.sample(names, len(names)), key=lambda n: -age.get(n, len(recent)))
+
+
 class Station:
     def __init__(self, data_dir: str | Path, link: LinkBase, speed: float = 1.0,
-                 check_clock=clock_synced):
+                 check_clock=clock_synced, base_midi: int | None = None):
         self.dir = Path(data_dir)
-        for d in ("songs", "profiles", "recordings"):
+        for d in ("songs", "uploaded", "profiles", "recordings"):
             (self.dir / d).mkdir(parents=True, exist_ok=True)
         self.link = link
         self.player = Player(link, speed)
         self.check_clock = check_clock
+        self.base_midi = base_midi   # pitch of wire 1 if known: the tower test measures each wire at its expected note
         self.testseq_path = self.dir / "testseq.json"
-        if not self.testseq_path.exists():
+        if not testseq.is_current(self.testseq_path):
             testseq.save(self.testseq_path)
         self._vcache: dict[str, tuple] = {}
         self._lock = threading.Lock()
         self.analyses: dict[int, dict] = {}
         self._aid = itertools.count(1)
         self._db_init()
+        self.library = Library(self.dir / "schedule.db", self.dir / "songs")
+        self._ingest_lock = threading.Lock()
+        self._ingest = {"state": "idle"}
         self._pushed_for = None
         threading.Thread(target=self._scheduler, daemon=True, name="scheduler").start()
         threading.Thread(target=self._keep_teensy_configured, daemon=True, name="teensy-config").start()
+
+    def debug_notes(self) -> dict:
+        """Every note by pitch, for the per-note strike buttons."""
+        prof = self.profile()
+        return {"notes": sorted(({"wire": n.wire, "note": note_name(n.midi) if n.midi is not None else f"wire {n.wire}",
+                                  "midi": n.midi, "status": n.status}
+                                 for n in prof.notes), key=lambda d: (d["midi"] is None, d["midi"] or d["wire"]))}
 
     # ================================================================ profile
     @property
@@ -74,7 +94,7 @@ class Station:
     def profile(self) -> Profile:
         if self.profile_path.exists():
             return Profile.load(self.profile_path)
-        return default_profile()
+        return default_profile(55 if self.base_midi is None else self.base_midi)
 
     def _profile_stamp(self):
         return self.profile_path.stat().st_mtime if self.profile_path.exists() else 0
@@ -147,6 +167,13 @@ class Station:
                 "strikes": len(r.strikes),
                 "summary": V.summary(r, name, max_lines=200)}
 
+    def playable(self, name: str) -> bool:
+        try:
+            r = self.check_song(name)
+        except Exception:                          # gone or unreadable
+            return False
+        return r.status != "FAIL" and bool(r.strikes)
+
     def song_item(self, name: str, source: str = "web") -> Item:
         self.song_path(name)                       # FileNotFoundError for unknown names
         try:
@@ -157,8 +184,68 @@ class Station:
             raise ValueError(f"{name} can't be read: {e}")
         if r.status == "FAIL" or not r.strikes:
             raise ValueError(f"{name} can't be played as written -- run `carillon fit` on it")
-        return Item(title=Path(name).stem, strikes=V.strike_list(r, self.profile()),
+        return Item(title=self.library.label(name), strikes=V.strike_list(r, self.profile()),
                     source=source, song=name)
+
+    def queue_random(self, source: str = "web") -> Item:
+        """Queue a playable song, preferring ones not queued or played lately. LookupError if none."""
+        with self._lock:            # two requests at once must not both pick the same song
+            names = [row["filename"] for row in self.library.rows()]
+            # only need to know the playable count up to the point where it stops mattering
+            playable = sum(1 for _ in itertools.islice(filter(self.playable, names), 2 * NO_REPEAT_SONGS))
+            avoid = self.player.recent_songs(min(NO_REPEAT_SONGS, playable // 2))
+            for name in freshest_first(names, avoid):
+                try:                # checked one at a time, so a big library isn't validated up front
+                    return self.player.enqueue(self.song_item(name, source))
+                except (ValueError, FileNotFoundError):
+                    continue
+        raise LookupError("no playable songs")
+
+    # ================================================================ library
+    def search_songs(self, query: str, limit: int = 20) -> list[dict]:
+        """Library matches, each checked against the tower (cached) so the page can grey out the unplayable."""
+        def checked(row: dict) -> dict:
+            try:
+                r = self.check_song(row["filename"])
+            except Exception:
+                return {**row, "status": "ERROR", "duration_s": None}
+            return {**row, "status": r.status, "duration_s": round(r.duration_s, 1)}
+
+        return [checked(row) for row in self.library.search(query, limit)]
+
+    def start_ingest(self) -> dict:
+        """Process every new file in uploaded/ in the background, then rescan the songs folder."""
+        with self._ingest_lock:
+            if self._ingest["state"] != "running":
+                self._ingest = {"state": "running", "total": 0, "done": 0, "current": None, "results": []}
+                threading.Thread(target=self._run_ingest, daemon=True, name="ingest").start()
+        return self.ingest_status()
+
+    def ingest_status(self) -> dict:
+        with self._ingest_lock:
+            return {**self._ingest, "results": list(self._ingest.get("results", []))}
+
+    def _run_ingest(self) -> None:
+        songs, profile = self.dir / "songs", self.profile()
+        try:
+            todo = ingest.pending(self.dir / "uploaded", songs)
+            self._ingest.update(total=len(todo), assumed=profile.assumed)
+            for i, source in enumerate(todo):
+                self._ingest.update(done=i, current=source.name)
+                result = ingest.ingest_one(source, songs, profile)
+                self._ingest["results"] = [*self._ingest["results"], result.to_json()]
+            added, removed = self.library.scan()
+            self._ingest.update(state="done", done=len(todo), current=None, added=added, removed=removed)
+        except Exception as e:
+            log.exception("ingest failed")
+            self._ingest.update(state="failed", error=str(e), current=None)
+
+    def update_song(self, filename: str, artist: str, title: str, version: int | None, new_filename: str) -> None:
+        self.song_path(filename)                       # FileNotFoundError for unknown names
+        if new_filename != filename:
+            self.song_path(new_filename)               # same folder, allowed extension
+        self.library.update(filename, artist, title, version, new_filename)
+        self._vcache.pop(filename, None)
 
     # ================================================================ tower test
     def test_item(self, lead_in_s: float = 10.0) -> Item:
@@ -179,7 +266,7 @@ class Station:
         def work():
             from .analyze import analyze
             try:
-                _, report = analyze(rec, self.testseq_path, out)
+                _, report = analyze(rec, self.testseq_path, out, self.base_midi)
                 out.with_suffix(".txt").write_text(report)
                 self.analyses[aid].update(state="done", report=report, profile=out.name)
             except Exception as e:
@@ -274,13 +361,16 @@ class Station:
             "range": f"{note_name(min(n.midi for n in playable))}–{note_name(max(n.midi for n in playable))}" if playable else None,
             "counts": counts, "wires": wires, "in_order": order == sorted(order),
             "duplicates": ex.get("duplicate_pitches", {}),
-            "pulse": {"min_reliable_ms": ex.get("pulse_sweep", {}).get("min_reliable_ms"),
+            "pulse": {"swept": bool(ex.get("pulse_sweep", {}).get("rows")),
+                      "min_reliable_ms": ex.get("pulse_sweep", {}).get("min_reliable_ms"),
                       "recommended_ms": p.pulse_ms, "dynamics_db": dyn},
             "rearm": {"by_wire": ex.get("rearm_sweep", {}).get("min_gap_ms_by_wire", {}),
+                      "swept": bool(ex.get("rearm_sweep", {}).get("rows")),
+                      "measured_ms": next((g for g in ex.get("rearm_sweep", {}).get("min_gap_ms_by_wire", {}).values() if g), None),
                       "recommended_ms": p.rearm_ms},
             "roughness": rough,
             "previous": prev_name, "changes": changes,
-            "report_text": txt.read_text() if txt.exists() else None,
+            "report_text": txt.read_text(errors="replace") if txt.exists() else None,   # a damaged .txt must not hide the results
         }
 
     def soundbank(self, name: str | None, kind: str = "sf2") -> Path:
@@ -340,31 +430,28 @@ class Station:
             c.execute("""CREATE TABLE IF NOT EXISTS schedules (
                 id INTEGER PRIMARY KEY, song TEXT NOT NULL,
                 next_at REAL NOT NULL,           -- unix time of next run
-                repeat TEXT NOT NULL DEFAULT 'once',   -- once | daily
+                repeat TEXT NOT NULL DEFAULT 'once',   -- unused: schedules are one-time
                 created REAL NOT NULL, last_result TEXT)""")
 
-    def add_schedule(self, song: str, at_local: str, repeat: str = "once") -> dict:
-        if repeat not in ("once", "daily"):
-            raise ValueError("repeat must be once or daily")
+    def add_schedule(self, song: str, at_local: str) -> dict:
+        """A one-time play at a local wall-clock time such as 2026-12-24T18:00."""
         self.song_path(song)
-        when = datetime.fromisoformat(at_local)          # local wall-clock time, e.g. 2026-12-24T18:00
+        when = datetime.fromisoformat(at_local)
         if when.tzinfo is None:
             when = when.astimezone()
         ts = when.timestamp()
-        if repeat == "daily":
-            while ts < time.time():
-                ts = (datetime.fromtimestamp(ts) + timedelta(days=1)).timestamp()
-        elif ts < time.time():
+        if ts < time.time():
             raise ValueError("that time has already passed")
         with self._db() as c:
-            cur = c.execute("INSERT INTO schedules (song, next_at, repeat, created) VALUES (?,?,?,?)",
-                            (song, ts, repeat, time.time()))
+            cur = c.execute("INSERT INTO schedules (song, next_at, created) VALUES (?,?,?)",
+                            (song, ts, time.time()))
             return {"id": cur.lastrowid}
 
     def schedules(self) -> list[dict]:
         with self._db() as c:
             rows = c.execute("SELECT * FROM schedules ORDER BY next_at").fetchall()
-        return [{**dict(r), "next_local": datetime.fromtimestamp(r["next_at"]).strftime("%a %b %d %H:%M")}
+        return [{**dict(r), "label": self.library.label(r["song"]),
+                 "next_local": datetime.fromtimestamp(r["next_at"]).strftime("%a %b %d %H:%M")}
                 for r in rows]
 
     def delete_schedule(self, sid: int) -> None:
@@ -379,25 +466,18 @@ class Station:
             now = time.time()
             try:
                 with self._db() as c:
-                    due = c.execute("SELECT * FROM schedules WHERE next_at <= ?", (now,)).fetchall()
+                    due = c.execute("SELECT * FROM schedules WHERE next_at <= ? ORDER BY next_at", (now,)).fetchall()
                     for r in due:
                         late = now - r["next_at"]
                         if late > MISSED_GRACE_S:
                             result = f"skipped (missed by {late / 60:.0f} min)"
                         else:
                             try:
-                                self.player.enqueue(self.song_item(r["song"], source="schedule"))
+                                self.player.enqueue_scheduled(self.song_item(r["song"], source="schedule"))
                                 result = "queued"
                             except Exception as e:
                                 result = f"error: {e}"
                         log.info("schedule %s %s: %s", r["id"], r["song"], result)
-                        if r["repeat"] == "daily":
-                            nxt = r["next_at"]
-                            while nxt <= now:
-                                nxt = (datetime.fromtimestamp(nxt) + timedelta(days=1)).timestamp()
-                            c.execute("UPDATE schedules SET next_at=?, last_result=? WHERE id=?",
-                                      (nxt, result, r["id"]))
-                        else:
-                            c.execute("DELETE FROM schedules WHERE id=?", (r["id"],))
+                        c.execute("DELETE FROM schedules WHERE id=?", (r["id"],))
             except Exception:
                 log.exception("scheduler error")

@@ -8,9 +8,12 @@
 //              CC 120/123 on any channel: release everything
 //   USB serial text commands, one per line -- see PROTOCOL.md
 //
-// >>> CHECK BEFORE FLASHING: WIRE_PINS must match your perfboard. <<<
-// WIRE_PINS[i] is the Teensy pin driving the optocoupler for ribbon wire i+1.
-// ACTIVE_HIGH 1 means pin HIGH -> optocoupler LED on -> note line grounded.
+// WIRE_PINS was measured on the relay board; re-measure (make bench) if it is rewired.
+// WIRE_PINS[i] is the Teensy pin driving the relay input for ribbon wire i+1.
+// Outputs go to relay modules (the note lines drive solenoids at ~0.2-0.35 A; the optocouplers
+// could not carry that). Most modules trigger on a LOW input, and a 3.3 V "high" can leave a
+// 5 V module partly on, so "on" drives the pin LOW and "off" releases it (input, high-Z).
+// Set RELAY_OPEN_DRAIN to 0 for a module that wants a driven HIGH/LOW instead (ACTIVE_HIGH below).
 
 #include <Arduino.h>
 #include <EEPROM.h>
@@ -26,19 +29,33 @@ WDT_T4<WDT1> wdt;
 #warning "Watchdog_t4 not found: building without hardware watchdog"
 #endif
 
+// Measured with the relay modules and the bench firmware (2026-12-24).
 static const uint8_t WIRE_PINS[tower::NUM_WIRES] = {
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,      // wires 1-13
-    14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25 // wires 14-25 (pin 13 = onboard LED)
+    34, 22, 35, 21, 36, 23, 37, 31, 38, 30, 39, 29, 40,  // wires 1-13
+    28, 41, 27, 16, 25, 17, 26, 18, 24, 19, 7, 20        // wires 14-25
 };
-#define ACTIVE_HIGH 1
+#define RELAY_OPEN_DRAIN 1   // keep the same as bench/main.cpp
+#define ACTIVE_HIGH 0        // only used when RELAY_OPEN_DRAIN is 0
 static const uint8_t LED_PIN = 13;
 static const int EEPROM_ADDR = 0;
 
+static void drive(uint8_t pin, bool on) {
+#if RELAY_OPEN_DRAIN
+  if (on) {
+    digitalWriteFast(pin, LOW);   // level first, so the pin never pulses high
+    pinMode(pin, OUTPUT);
+  } else {
+    pinMode(pin, INPUT);
+  }
+#else
+  digitalWriteFast(pin, (on == ACTIVE_HIGH) ? HIGH : LOW);
+  pinMode(pin, OUTPUT);
+#endif
+}
+
 class TeensyHal : public tower::Hal {
  public:
-  void setLine(int wire, bool active) override {
-    digitalWriteFast(WIRE_PINS[wire - 1], (active == ACTIVE_HIGH) ? HIGH : LOW);
-  }
+  void setLine(int wire, bool active) override { drive(WIRE_PINS[wire - 1], active); }
   uint32_t micros() override { return ::micros(); }
   void println(const char* s) override {
     if (Serial) Serial.println(s);   // don't block if nobody is listening
@@ -59,11 +76,7 @@ static void onNoteOn(uint8_t ch, uint8_t note, uint8_t vel) { core.midiNoteOn(ch
 static void onControl(uint8_t ch, uint8_t cc, uint8_t v) { core.midiControl(ch, cc, v); }
 
 void setup() {
-  // Set the inactive level *before* switching to output so nothing glitches on boot.
-  for (int i = 0; i < tower::NUM_WIRES; i++) {
-    digitalWriteFast(WIRE_PINS[i], ACTIVE_HIGH ? LOW : HIGH);
-    pinMode(WIRE_PINS[i], OUTPUT);
-  }
+  for (int i = 0; i < tower::NUM_WIRES; i++) drive(WIRE_PINS[i], false);   // all off at boot
   pinMode(LED_PIN, OUTPUT);
   Serial.begin(115200);
   usbMIDI.setHandleNoteOn(onNoteOn);

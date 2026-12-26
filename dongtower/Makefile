@@ -1,5 +1,5 @@
 # Run from your Mac. See DEPLOY.md.
-HOST ?= dongtower.local
+HOST ?= carillon.local
 REMOTE_DIR ?= carillon
 
 ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
@@ -9,7 +9,7 @@ HEX := $(ROOT)/firmware/.pio/build/teensy41/firmware.hex
 PIO := env PATH=/usr/bin:/bin "$(VENV)/bin/pio"
 SDK_CXX = $(shell xcrun --show-sdk-path 2>/dev/null)/usr/include/c++/v1
 
-.PHONY: venv test firmware sync setup deploy flash logs
+.PHONY: venv test firmware sync setup deploy flash shutdown logs bench phone phone-test
 
 venv:
 	python3 -m venv "$(VENV)"
@@ -20,6 +20,9 @@ test:
 	$(CXX) -std=c++17 $(if $(wildcard $(SDK_CXX)),-isystem $(SDK_CXX)) -I"$(ROOT)/firmware/src" \
 		"$(ROOT)/firmware/src/carillon_core.cpp" "$(ROOT)/firmware/test/test_core.cpp" -o "$(ROOT)/firmware/.pio/core_test"
 	"$(ROOT)/firmware/.pio/core_test"
+	"$(VENV)/bin/python" "$(ROOT)/tests/test_serial_link.py"
+	"$(VENV)/bin/python" "$(ROOT)/tests/test_library.py"
+	"$(VENV)/bin/python" "$(ROOT)/tests/test_simplify.py"
 	"$(VENV)/bin/python" "$(ROOT)/tests/test_pi.py"
 
 firmware:
@@ -43,5 +46,31 @@ flash: firmware sync
 	scp "$(HEX)" $(HOST):$(REMOTE_DIR)/firmware.hex
 	ssh -t $(HOST) 'bash $(REMOTE_DIR)/pi/flash.sh $(REMOTE_DIR)/firmware.hex'
 
+# Stop playing, then power the Pi off cleanly. -t so sudo can ask for the password.
+# Wait for the green LED to stop blinking (10-15 s) before pulling the plug.
+shutdown:
+	-ssh -t $(HOST) 'sudo systemctl stop carillon && sudo shutdown -h now'
+	@echo "Waiting 25 s for the Pi to finish shutting down..."
+	@sleep 25
+	@echo "Safe to unplug the Pi now."
+
 logs:
-	ssh -t $(HOST) 'journalctl -u carillon -n 100 -f'
+	ssh -t $(HOST) 'journalctl -u carillon -u dialadong -n 100 -f'
+
+# Phone line. The dong sound isn't in the repo; DONG says where it is on this Mac.
+DONG ?= $(HOME)/Downloads/taco-bell-sound/taco-bell-sound.mp3
+phone: deploy
+	ssh $(HOST) 'mkdir -p carillon-data/phone'
+	scp "$(DONG)" $(HOST):carillon-data/phone/dong.mp3
+	ssh -t $(HOST) 'bash $(REMOTE_DIR)/phone/install.sh'
+
+# A real call through the phone line in a Debian 13 container (needs Docker; the first build is slow).
+phone-test:
+	docker build -q -f "$(ROOT)/phone/test/Dockerfile" -t dongtower-phone "$(ROOT)"
+	docker run --rm dongtower-phone
+
+# Wiring test with a multimeter. Ribbon disconnected from the tower. ARGS=--restart starts over.
+bench: sync
+	$(PIO) run -d "$(ROOT)/firmware" -e bench
+	scp "$(ROOT)/firmware/.pio/build/bench/firmware.hex" $(HOST):$(REMOTE_DIR)/bench.hex
+	ssh -t $(HOST) 'bash $(REMOTE_DIR)/pi/bench.sh $(REMOTE_DIR)/bench.hex $(ARGS)'

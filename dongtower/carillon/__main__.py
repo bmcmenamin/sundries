@@ -1,7 +1,7 @@
 """carillon command line.
 
   python -m carillon testseq    testseq.json
-  python -m carillon default-profile profile.json [--base-midi 55]
+  python -m carillon default-profile profile.json [--base-midi 67]
   python -m carillon analyze    recording.m4a testseq.json profile.json
   python -m carillon fit        song.mid [more.mid ...] --profile profile.json [-o out.mid | --out-dir dir/]
   python -m carillon validate   song.mid [more.mid ...] --profile profile.json
@@ -46,23 +46,24 @@ def main(argv=None):
 
     a = sub.add_parser("testseq", help="write the fixed test sequence")
     a.add_argument("out")
-    a.add_argument("--repeats", type=int, default=3)
+    a.add_argument("--repeats", type=int, default=4)
 
     a = sub.add_parser("default-profile", help="assumed chromatic profile until a real test is done")
     a.add_argument("out")
-    a.add_argument("--base-midi", type=int, default=55, help="MIDI note of wire 1 (55 = G3)")
+    a.add_argument("--base-midi", type=int, default=67, help="MIDI note of wire 1 (67 = G4)")
 
     a = sub.add_parser("analyze", help="recording of the test sequence -> profile")
     a.add_argument("recording")
     a.add_argument("testseq")
     a.add_argument("profile_out")
+    a.add_argument("--base-midi", type=int, help="MIDI note wire 1 should play; wires climb chromatically (67 = G4)")
 
     a = sub.add_parser("fit", help="rewrite songs into new MIDI files the tower can play")
     a.add_argument("midi", nargs="+")
     a.add_argument("--profile", required=True)
     g = a.add_mutually_exclusive_group()
     g.add_argument("-o", "--out", help="output file (one input only)")
-    g.add_argument("--out-dir", help="write <name>.tower.mid files here")
+    g.add_argument("--out-dir", help="write <name>.auto-arranged.mid files here")
     a.add_argument("--transpose", type=int, help="use this transposition instead of searching")
 
     a = sub.add_parser("validate", help="check songs as written; changes nothing")
@@ -83,6 +84,7 @@ def main(argv=None):
 
     a = sub.add_parser("serve", help="run the Pi control server")
     a.add_argument("--data", default="~/carillon-data")
+    a.add_argument("--base-midi", type=int, default=67, help="MIDI note wire 1 should play, for the tower test (67 = G4; ignored with --fake)")
     a.add_argument("--host", default="0.0.0.0")
     a.add_argument("--port", type=int, default=80)
     a.add_argument("--serial-port", help="default: find the Teensy automatically")
@@ -110,7 +112,7 @@ def main(argv=None):
 
     elif args.cmd == "analyze":
         from .analyze import analyze
-        _, rep = analyze(args.recording, args.testseq, args.profile_out)
+        _, rep = analyze(args.recording, args.testseq, args.profile_out, args.base_midi)
         print(rep)
 
     elif args.cmd == "fit":
@@ -127,7 +129,7 @@ def main(argv=None):
             else:
                 d = Path(args.out_dir) if args.out_dir else src.parent
                 d.mkdir(parents=True, exist_ok=True)
-                dst = d / f"{src.stem}.tower.mid"
+                dst = d / f"{src.stem}.auto-arranged.mid"
             if dst.resolve() == src.resolve():
                 print(f"{src.name}: ERROR output would overwrite the original"); worst = 2; continue
             try:
@@ -191,7 +193,7 @@ def main(argv=None):
         from .web import create_app
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
         link = FakeLink() if args.fake else SerialLink(args.serial_port)
-        station = Station(Path(args.data).expanduser(), link)
+        station = Station(Path(args.data).expanduser(), link, base_midi=None if args.fake else args.base_midi)
         app = create_app(station)
         http_app = app
         if args.https_port:

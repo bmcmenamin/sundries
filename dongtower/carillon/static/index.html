@@ -4,118 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f1e1a">
-<title>Tower</title>
-<style>
-  @font-face { font-family:"Jost"; font-weight:400; src:url(/static/fonts/jost-latin-400-normal.woff2) format("woff2"); }
-  @font-face { font-family:"Jost"; font-weight:500; src:url(/static/fonts/jost-latin-500-normal.woff2) format("woff2"); }
-  @font-face { font-family:"Jost"; font-weight:600; src:url(/static/fonts/jost-latin-600-normal.woff2) format("woff2"); }
-
-  /* Styling cues from the tower's control panel: dark warm charcoal, gold
-     letter-spaced caps, cream controls, a thin gold rule. Still a web app. */
-  :root {
-    color-scheme: dark;
-    --bg:#1f1e1a; --card:#2a2924; --card-2:#33322c; --line:#3f3d35;
-    --gold:#c9a24c; --gold-dim:#7d6630; --cream:#ece6c9; --text:#e6e0c8; --dim:#a8a18a;
-    --ok:#8fbf78; --amber:#e3a83a; --red:#dc4b3a;
-  }
-  * { box-sizing:border-box; }
-  [hidden] { display:none !important; }
-  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 "Jost", system-ui, sans-serif; }
-  main { max-width:720px; margin:0 auto; padding:0 14px 40px; }
-
-  header { position:sticky; top:0; z-index:5; background:rgba(31,30,26,.94); backdrop-filter:blur(6px);
-           border-bottom:1px solid var(--gold-dim); }
-  header .in { max-width:720px; margin:0 auto; padding:12px 14px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
-  h1, h2, .eng { font-weight:500; text-transform:uppercase; letter-spacing:.12em; color:var(--gold); }
-  h1 { font-size:18px; margin:0; margin-right:auto; }
-  h2 { font-size:13px; margin:0 0 12px; }
-  .status { display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:13px; }
-  .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px;
-          border:1px solid var(--c); color:var(--c); background:color-mix(in srgb, var(--c) 12%, transparent); }
-  .pill::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--c); }
-  .pill.amber { --c:var(--amber); } .pill.red { --c:var(--red); }
-  .clock { color:var(--dim); font-size:13px; letter-spacing:.06em; }
-
-  section { background:var(--card); border:1px solid var(--line); border-top:2px solid var(--gold-dim);
-            border-radius:10px; padding:16px 16px 18px; margin:16px 0; }
-  .muted { color:var(--dim); font-size:14px; }
-  .center { text-align:center; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-
-  button, .btn { font:inherit; font-weight:600; font-size:13px; letter-spacing:.08em; text-transform:uppercase;
-                 cursor:pointer; border-radius:8px; padding:9px 14px; border:1px solid var(--gold-dim);
-                 background:transparent; color:var(--gold); }
-  button:hover { border-color:var(--gold); }
-  button.primary { background:var(--cream); color:#26241f; border-color:var(--cream); }
-  button.primary:hover { background:#fff8de; }
-  button.stop { background:var(--red); border-color:var(--red); color:#fff; padding:10px 22px; }
-  button.small { font-size:11px; padding:5px 10px; }
-  a.btn { display:inline-block; text-decoration:none; padding:6px 12px; font-size:12px; }
-  button:disabled { opacity:.4; cursor:default; }
-  button.big { width:100%; font-size:15px; padding:14px; }
-  input, select { font:inherit; font-size:15px; color:var(--text); background:var(--bg); border:1px solid var(--line);
-                  border-radius:8px; padding:9px 10px; }
-  select:focus, input:focus { outline:none; border-color:var(--gold); }
-
-  .now { font-size:21px; font-weight:500; color:var(--cream); }
-  .bar { height:4px; background:var(--line); border-radius:2px; overflow:hidden; margin:10px 0 14px; }
-  .bar > div { height:100%; background:var(--gold); width:0; transition:width .5s linear; }
-
-  ul.list { list-style:none; margin:0; padding:0; }
-  ul.list li { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:9px 0; border-top:1px solid var(--line); }
-  ul.list li:first-child { border-top:0; }
-  ul.list li.empty { color:var(--dim); font-size:14px; }
-  ul.list li { flex-wrap:nowrap; }
-  ul.list .grow { flex:1 1 auto; min-width:0; }
-  ul.list .name { overflow-wrap:anywhere; }
-  ul.list .meta { color:var(--dim); font-size:13px; }
-  .sub { margin-top:14px; }
-
-  .badge { font-size:10px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; padding:2px 8px;
-           border-radius:4px; color:var(--c); background:color-mix(in srgb, var(--c) 15%, transparent); }
-  .badge.PASS { --c:var(--ok); } .badge.WARN { --c:var(--amber); }
-  .badge.FAIL, .badge.ERROR { --c:var(--red); }
-  pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:11.5px;
-        color:#cfc8ae; overflow-x:auto; white-space:pre; margin:10px 0 0; }
-
-  .meter { height:10px; background:var(--line); border-radius:5px; overflow:hidden; margin:12px 0 4px; }
-  .meter > div { height:100%; width:0; background:linear-gradient(90deg, var(--ok), var(--amber) 85%, var(--red)); }
-
-  .result { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
-  .headline { font-size:22px; font-weight:500; color:var(--cream); }
-  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 14px; font-size:13px; }
-  .s-ok { --c:var(--ok); } .s-out_of_tune { --c:var(--amber); } .s-unreliable { --c:#e8903f; } .s-dead { --c:var(--red); }
-  .grid { display:grid; grid-template-columns:repeat(5, 1fr); gap:6px; margin:12px 0 8px; }
-  .tile { border:1px solid var(--line); border-radius:8px; padding:7px 2px 6px; text-align:center;
-          background:var(--card-2); cursor:pointer; }
-  .tile:not(.s-ok) { border-color:var(--c); background:color-mix(in srgb, var(--c) 12%, var(--card-2)); }
-  .tile.sel { outline:2px solid var(--gold); outline-offset:-1px; }
-  .tile .nt { font-size:16px; font-weight:500; color:var(--cream); }
-  .tile .wn { font-size:10px; color:var(--dim); letter-spacing:.08em; text-transform:uppercase; }
-  .tile .ct { font-size:12px; color:var(--dim); }
-  .tile:not(.s-ok) .ct { color:var(--c); }
-  .tiledetail { font-size:14px; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
-  .facts { list-style:none; margin:14px 0; padding:0; }
-  .facts li { font-size:14px; padding:6px 0; border-top:1px solid var(--line); }
-  .facts li:first-child { border-top:0; }
-  .facts b { color:var(--gold); font-weight:500; text-transform:uppercase; letter-spacing:.08em; font-size:11px; margin-right:6px; }
-  .changes { list-style:none; padding:0; margin:0 0 6px; font-size:14px; }
-  .changes li { padding:3px 0; }
-  .rough { display:grid; grid-template-columns:62px 1fr; gap:3px 8px; align-items:center; font-size:11px; margin-top:8px; }
-  .rough .lbl { color:var(--dim); text-align:right; } .rough .lbl.flag { color:var(--red); font-weight:600; }
-  .rough .bars div { height:5px; border-radius:3px; margin:1px 0; }
-  .rough .t { background:var(--gold); } .rough .t.flag { background:var(--red); } .rough .n { background:#57534a; }
-  .legend { font-size:12px; color:var(--dim); display:flex; gap:14px; margin-top:4px; }
-  .legend i { display:inline-block; width:14px; height:5px; border-radius:3px; margin-right:5px; vertical-align:middle; }
-  details summary { cursor:pointer; color:var(--gold); font-size:12px; letter-spacing:.1em; text-transform:uppercase; margin-top:14px; }
-  .events { list-style:none; padding:0; margin:8px 0 0; font-family:ui-monospace, monospace; font-size:12px; color:var(--dim); }
-</style>
+<title>DongTower</title>
+<link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <header><div class="in">
-  <h1>Dial-a-Dong</h1>
+  <h1>Dong-Tower</h1>
   <div class="status" id="status"></div>
   <span class="clock" id="clock"></span>
+  <button class="small" id="debugBtn" onclick="toggleDebug()">Debug</button>
 </div></header>
 <main>
 
@@ -133,31 +30,28 @@
 
 <section>
   <h2>Songs</h2>
-  <select id="songSel" style="width:100%" onchange="songChanged()"></select>
+  <div class="picker" style="flex:none"><input id="songQ" placeholder="Search by artist or song" autocomplete="off"><ul class="results" id="songResults" hidden></ul></div>
   <div class="row" style="margin-top:10px">
-    <button class="primary" id="playBtn" onclick="queueSel(true)">Play next</button>
-    <button id="queueBtn" onclick="queueSel(false)">Add to queue</button>
-    <button id="prevBtn" onclick="previewSel()">Preview</button>
+    <button class="primary" id="playBtn" onclick="queueSel(true)" disabled>Play next</button>
+    <button id="queueBtn" onclick="queueSel(false)" disabled>Add to queue</button>
     <span id="songInfo" class="muted"></span>
+    <a class="nav" href="/library" style="margin-left:auto">Edit library</a>
   </div>
-  <audio id="prevAudio" controls hidden style="width:100%; margin-top:10px"></audio>
-  <details id="songReport"><summary>Song report</summary><pre id="songReportTxt"></pre></details>
-  <div id="songNote" class="muted" style="margin-top:8px"></div>
+  <details id="songReport" hidden><summary>Song report</summary><pre id="songReportTxt"></pre></details>
 </section>
 
 <section>
   <h2>Schedule</h2>
   <div class="row">
-    <select id="schedSong" style="flex:1 1 160px"></select>
+    <div class="picker"><input id="schedQ" placeholder="Search by artist or song" autocomplete="off"><ul class="results" id="schedResults" hidden></ul></div>
     <input id="schedAt" type="datetime-local" style="flex:1 1 180px">
-    <select id="schedRepeat"><option value="once">Once</option><option value="daily">Daily</option></select>
     <button onclick="addSchedule()">Add</button>
   </div>
   <div id="schedMsg" class="muted" style="margin-top:6px"></div>
   <ul class="list sub" id="schedules"></ul>
 </section>
 
-<section id="testPanel">
+<section id="testPanel" hidden>
   <h2>Tower Test</h2>
   <div id="recReady">
     <button class="primary big" id="recBtn" onclick="runTest()">Run tower test</button>
@@ -183,22 +77,42 @@
   <div id="anaResult"></div>
 </section>
 
-<section>
-  <h2>Recently Played</h2>
-  <ul class="list" id="history"></ul>
-  <details><summary>Firmware messages</summary><ul class="events" id="events"></ul></details>
+<section id="notePanel" hidden>
+  <h2>Strike a Note</h2>
+  <div class="muted">One 40 ms strike per tap, by pitch. Outlined notes were weak or dead in the current profile.</div>
+  <div class="row" style="margin-top:10px">
+    <label class="check"><input type="checkbox" id="noteRepeat"> Repeat every 1.5 s (tap again to stop)</label>
+  </div>
+  <div class="grid" id="noteBtns"></div>
+  <div class="muted" id="noteMsg"></div>
+</section>
+
+<section id="benchPanel" hidden>
+  <h2>Pin Bench</h2>
+  <div class="muted">Bench firmware. Each button holds that Teensy pin on until you switch it off.
+    Keep the ribbon cable off the tower. Songs and tests can't play until the real firmware is flashed.</div>
+  <div class="row" style="margin-top:10px">
+    <button onclick="benchAll(true)">All on</button>
+    <button onclick="benchAll(false)">All off</button>
+  </div>
+  <div class="grid" id="benchPins"></div>
+  <div class="muted" id="benchMsg"></div>
+</section>
+
+<section id="eventsPanel" hidden>
+  <h2>Firmware Messages</h2>
+  <ul class="events" id="events"></ul>
 </section>
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
-let SONGS = [];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt = s => { s = Math.round(s); return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fmtDate = iso => iso ? new Date(iso).toLocaleString([], {weekday:"short", month:"short", day:"numeric", hour:"numeric", minute:"2-digit"}) : "?";
 const empty = txt => `<li class="empty">${txt}</li>`;
-const stem = n => n.replace(/\.(mid|midi|kar)$/i, "").replace(/\.tower$/i, "");
+const stem = n => n.replace(/\.(mid|midi|kar)$/i, "").replace(/\.(auto-arranged|tower)$/i, "");
 const playable = s => s.status === "PASS" || s.status === "WARN";
 
 async function api(url, opts={}) {
@@ -209,7 +123,24 @@ async function api(url, opts={}) {
 }
 const post = (url, body) => api(url, {method:"POST", headers:{"Content-Type":"application/json"},
                                       body: JSON.stringify(body || {})}).then(refresh).catch(e => alert(e.message));
-const del = url => api(url, {method:"DELETE"}).then(() => { refresh(); loadSongs(); loadSchedules(); }).catch(e => alert(e.message));
+const del = url => api(url, {method:"DELETE"}).then(() => { refresh(); loadSchedules(); }).catch(e => alert(e.message));
+
+// ------------------------------------------------------------ debug mode: tower test and pin bench
+let DEBUG = localStorage.getItem("debug") === "1", BENCH_FW = false;
+function applyDebug() {
+  $("debugBtn").classList.toggle("on", DEBUG);
+  $("testPanel").hidden = $("eventsPanel").hidden = $("songReport").hidden = !DEBUG;
+  $("benchPanel").hidden = !(DEBUG && BENCH_FW);
+  $("notePanel").hidden = !(DEBUG && !BENCH_FW);
+}
+function toggleDebug() {
+  DEBUG = !DEBUG;
+  localStorage.setItem("debug", DEBUG ? "1" : "0");
+  applyDebug();
+  if (DEBUG && BENCH_FW) loadBench();
+  if (DEBUG && !BENCH_FW) loadNotes();
+}
+applyDebug();
 
 // ------------------------------------------------------------ status
 async function refresh() {
@@ -217,7 +148,13 @@ async function refresh() {
   try { s = await api("/api/status"); }
   catch { $("status").innerHTML = `<span class="pill red">Pi unreachable</span>`; return; }
   const issues = [];
+  const bench = s.teensy.version === "bench";
   if (!s.teensy.connected) issues.push(["red", "Controller offline"]);
+  if (bench) issues.push(["amber", "Bench firmware · not playable"]);
+  BENCH_FW = bench;
+  applyDebug();
+  if (bench && DEBUG) loadBench();
+  if (DEBUG && !bench && !NOTES.length) loadNotes();
   if (s.clock_synced === false) issues.push(["amber", "Clock not set · schedules paused"]);
   if (s.profile.assumed) issues.push(["amber", "No tower test yet"]);
   else if (s.profile.problems.length) issues.push(["amber", `${s.profile.problems.length} wire${s.profile.problems.length > 1 ? "s" : ""} need attention`]);
@@ -232,61 +169,122 @@ async function refresh() {
   $("queue").innerHTML = s.queue.length ? s.queue.map(q =>
     `<li><div class="grow"><div class="name">${esc(q.title)}</div><div class="meta">${fmt(q.duration_s)} · ${esc(q.source)}</div></div>
      <button class="small" onclick="del('/api/queue/${q.id}')">Remove</button></li>`).join("") : empty("nothing queued");
-  $("history").innerHTML = s.history.length ? s.history.slice(0, 8).map(h =>
-    `<li><div class="grow"><div class="name">${esc(h.title)}</div><div class="meta">${esc(h.result)}${h.firmware_refusals ? ` · ${h.firmware_refusals} refused by controller` : ""}</div></div></li>`).join("")
-    : empty("nothing yet");
   $("events").innerHTML = s.events.map(e => `<li>${e.t} ${esc(e.line)}</li>`).join("") || `<li>none</li>`;
 }
 
-// ------------------------------------------------------------ songs
-async function loadSongs() {
-  SONGS = await api("/api/songs");
-  const ok = SONGS.filter(playable);
-  const keep = $("songSel").value;
-  const opts = ok.map(s => `<option value="${esc(s.name)}">${esc(stem(s.name))}</option>`).join("");
-  $("songSel").innerHTML = ok.length ? opts : `<option value="">No playable songs</option>`;
-  $("schedSong").innerHTML = opts;
-  if (keep && ok.some(s => s.name === keep)) $("songSel").value = keep;
-  const unfit = SONGS.filter(s => s.status === "FAIL").length, broken = SONGS.filter(s => s.status === "ERROR").length;
-  const notes = [];
-  if (!SONGS.length) notes.push("No songs on the Pi yet — put MIDI files in its songs folder.");
-  if (unfit) notes.push(`${unfit} song${unfit > 1 ? "s" : ""} hidden: need${unfit > 1 ? "" : "s"} carillon fit.`);
-  if (broken) notes.push(`${broken} file${broken > 1 ? "s" : ""} can't be read.`);
-  $("songNote").textContent = notes.join(" ");
-  $("playBtn").disabled = $("queueBtn").disabled = $("prevBtn").disabled = !ok.length;
-  songChanged();
+// ------------------------------------------------------------ strike a note by pitch (debug)
+let NOTES = [], REPEAT = null;
+function showNotes(d) {
+  NOTES = d.notes;
+  $("noteBtns").innerHTML = d.notes.map(n =>
+    `<button class="pinbtn notebtn s-${n.status}" id="nb${n.wire}" onclick="strikeNote(${n.wire})">
+       <b>${esc(n.note)}</b><small>wire ${n.wire}</small></button>`).join("");
 }
-function songChanged() {
-  const s = SONGS.find(x => x.name === $("songSel").value);
+const loadNotes = () => api("/api/debug/notes").then(showNotes).catch(e => { $("noteMsg").textContent = e.message; });
+async function strikeOnce(wire) {
+  try { await api("/api/test/strike", {method:"POST", headers:{"Content-Type":"application/json"},
+                                       body: JSON.stringify({wire, pulse_ms: 40})}); $("noteMsg").textContent = ""; }
+  catch (e) { $("noteMsg").textContent = e.message; stopRepeat(); return; }
+  const b = $("nb" + wire); b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 150);
+}
+function stopRepeat() {
+  if (!REPEAT) return;
+  clearInterval(REPEAT.timer);
+  $("nb" + REPEAT.wire)?.classList.remove("on");
+  REPEAT = null;
+}
+function strikeNote(wire) {
+  const again = REPEAT && REPEAT.wire === wire;
+  stopRepeat();
+  if (again) return;
+  strikeOnce(wire);
+  if ($("noteRepeat").checked) {
+    REPEAT = {wire, timer: setInterval(() => strikeOnce(wire), 1500)};
+    $("nb" + wire).classList.add("on");
+  }
+}
+
+// ------------------------------------------------------------ pin bench
+function showBench(b) {
+  $("benchPins").innerHTML = b.pins.map(p =>
+    `<button class="pinbtn${p.on ? " on" : ""}" onclick="benchSet(${p.pin}, ${!p.on})"><b>${p.pin}</b><small>${p.on ? "on" : "off"}</small></button>`).join("");
+  $("benchMsg").textContent = "";
+}
+const benchCall = body => (body ? api("/api/bench", {method:"POST", headers:{"Content-Type":"application/json"},
+                                                    body: JSON.stringify(body)}) : api("/api/bench"))
+  .then(showBench).catch(e => { $("benchMsg").textContent = e.message; });
+const loadBench = () => benchCall();
+const benchSet = (pin, on) => benchCall({pin, on});
+const benchAll = on => benchCall({all: on});
+
+// ------------------------------------------------------------ songs: search box with a results list
+function picker(input, list, onChange) {
+  let items = [], active = -1, picked = null, timer = 0, latest = 0;
+  const usable = s => s.status === "PASS" || s.status === "WARN";
+  const render = () => {
+    list.innerHTML = items.length ? items.map((s, i) =>
+      `<li data-i="${i}" class="${usable(s) ? "" : "bad"}${i === active ? " active" : ""}"><span>${esc(s.label)}</span>
+         <span class="meta">${usable(s) ? fmt(s.duration_s) + (s.status === "WARN" ? " · weak notes" : "") : "can't play yet"}</span></li>`).join("")
+      : empty("no matches");
+    list.hidden = false;
+  };
+  const search = async () => {
+    const mine = ++latest;
+    const found = await api("/api/library/search?q=" + encodeURIComponent(input.value)).catch(() => []);
+    if (mine !== latest) return;                       // a newer keystroke is already searching
+    items = found; active = found.findIndex(usable); render();
+  };
+  const pick = i => {
+    const s = items[i];
+    if (!s || !usable(s)) return;
+    picked = s; input.value = s.label; list.hidden = true; onChange(s);
+  };
+  const move = step => {
+    const order = items.map((_, i) => i).filter(i => usable(items[i]));
+    active = order[(order.indexOf(active) + step + order.length) % order.length] ?? -1;
+    render();
+  };
+  input.addEventListener("input", () => { picked = null; onChange(null); clearTimeout(timer); timer = setTimeout(search, 150); });
+  input.addEventListener("focus", search);
+  input.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (list.hidden) search(); else move(e.key === "ArrowDown" ? 1 : -1); }
+    else if (e.key === "Enter" && !list.hidden) { e.preventDefault(); pick(active); }
+    else if (e.key === "Escape") list.hidden = true;
+  });
+  list.addEventListener("pointerdown", e => {
+    const li = e.target.closest("li[data-i]");
+    if (li) { e.preventDefault(); pick(+li.dataset.i); }
+  });
+  document.addEventListener("pointerdown", e => { if (!input.parentElement.contains(e.target)) list.hidden = true; });
+  return { get picked() { return picked; } };
+}
+
+const songPick = picker($("songQ"), $("songResults"), s => {
+  $("playBtn").disabled = $("queueBtn").disabled = !s;
   $("songInfo").innerHTML = s ? `${fmt(s.duration_s)}${s.status === "WARN" ? ` · <span class="badge WARN">weak notes</span>` : ""}` : "";
   $("songReport").open = false; $("songReportTxt").textContent = "";
-  const a = $("prevAudio"); if (a && !a.paused) a.pause(); if (a) { a.hidden = true; a.removeAttribute("src"); }
-}
-$("songReport") && $("songReport").addEventListener("toggle", async e => {
-  const n = $("songSel").value;
-  if (e.target.open && n) $("songReportTxt").textContent = (await api("/api/songs/" + encodeURIComponent(n))).summary;
 });
-function previewSel() {
-  const n = $("songSel").value; if (!n) return;
-  const a = $("prevAudio");
-  a.hidden = false;
-  a.src = "/api/songs/" + encodeURIComponent(n) + "/preview.wav";
-  a.play().catch(() => {});
-}
-function queueSel(front) { const n = $("songSel").value; if (n) post("/api/queue", {song: n, front}); }
+const schedPick = picker($("schedQ"), $("schedResults"), () => {});
+$("songReport").addEventListener("toggle", async e => {
+  const s = songPick.picked;
+  if (e.target.open && s) $("songReportTxt").textContent = (await api("/api/songs/" + encodeURIComponent(s.filename))).summary;
+});
+function queueSel(front) { const s = songPick.picked; if (s) post("/api/queue", {song: s.filename, front}); }
 
 // ------------------------------------------------------------ schedules
 async function loadSchedules() {
   const s = await api("/api/schedules");
   $("schedules").innerHTML = s.length ? s.map(x =>
-    `<li><div class="grow"><div class="name">${esc(stem(x.song))}</div><div class="meta">${esc(x.next_local)}${x.repeat === "daily" ? " · daily" : ""}${x.last_result ? " · last: " + esc(x.last_result) : ""}</div></div>
+    `<li><div class="grow"><div class="name">${esc(x.label)}</div><div class="meta">${esc(x.next_local)}${x.last_result ? " · last: " + esc(x.last_result) : ""}</div></div>
      <button class="small" onclick="del('/api/schedules/${x.id}')">Remove</button></li>`).join("")
     : empty("nothing scheduled");
 }
 async function addSchedule() {
+  const s = schedPick.picked;
+  if (!s) { $("schedMsg").textContent = "Pick a song from the list first."; return; }
   try {
     await api("/api/schedules", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({song: $("schedSong").value, at: $("schedAt").value, repeat: $("schedRepeat").value})});
+      body: JSON.stringify({song: s.filename, at: $("schedAt").value})});
     $("schedMsg").textContent = ""; loadSchedules();
   } catch (e) { $("schedMsg").textContent = e.message; }
 }
@@ -440,11 +438,14 @@ async function renderTest(name) {
   if (!t.in_order) facts.push(`<b>Wiring</b> not in pitch order (handled)`);
   for (const [note, ws] of Object.entries(t.duplicates || {})) facts.push(`<b>Duplicate</b> ${esc(note)} on wires ${ws.join(" & ")}`);
   const pl = t.pulse;
-  facts.push(pl.min_reliable_ms == null ? `<b>Pulse</b> nothing registered reliably — check wiring`
-    : `<b>Pulse</b> ${pl.min_reliable_ms} ms minimum → using ${pl.recommended_ms} ms`);
-  if (pl.dynamics_db != null) facts.push(pl.dynamics_db < 3 ? `<b>Loudness</b> fixed (pulse length makes no difference)`
-    : `<b>Loudness</b> varies ${pl.dynamics_db} dB with pulse length`);
-  facts.push(`<b>Re-strike</b> ${t.rearm.recommended_ms} ms minimum`);
+  if (pl.swept) {
+    facts.push(pl.min_reliable_ms == null ? `<b>Pulse</b> nothing registered reliably — check wiring`
+      : `<b>Pulse</b> ${pl.min_reliable_ms} ms minimum → using ${pl.recommended_ms} ms`);
+    if (pl.dynamics_db != null) facts.push(pl.dynamics_db < 3 ? `<b>Loudness</b> fixed (pulse length makes no difference)`
+      : `<b>Loudness</b> varies ${pl.dynamics_db} dB with pulse length`);
+  }
+  if (t.rearm.measured_ms != null) facts.push(`<b>Re-strike</b> same note again after ${t.rearm.measured_ms} ms works → re-arm ${t.rearm.recommended_ms} ms`);
+  else if (t.rearm.swept) facts.push(`<b>Re-strike</b> no gap tested registered — using ${t.rearm.recommended_ms} ms`);
   const slow = t.wires.filter(w => w.latency_ms != null && Math.abs(w.latency_ms) >= 8);
   if (slow.length) facts.push(`<b>Timing</b> ` + slow.map(w => `wire ${w.wire} ${w.latency_ms > 0 ? "+" : ""}${Math.round(w.latency_ms)} ms`).join(", ") + ` (compensated)`);
 
@@ -469,7 +470,8 @@ async function renderTest(name) {
     ${changes}
     <div class="grid">${t.wires.map(w => `<div class="tile s-${w.status}" onclick="pickWire(${w.wire}, this)">
       <div class="nt">${esc(w.note || "—")}</div><div class="wn">wire ${w.wire}</div>
-      <div class="ct">${w.status === "dead" ? "dead" : (w.cents >= 0 ? "+" : "") + Math.round(w.cents) + "¢"}</div></div>`).join("")}</div>
+      <div class="ct">${w.status === "dead" ? "dead" : (w.cents >= 0 ? "+" : "") + Math.round(w.cents) + "¢"}</div>
+      <div class="ct">${w.status === "dead" || w.latency_ms == null ? "" : (w.latency_ms >= 0 ? "+" : "") + Math.round(w.latency_ms) + " ms"}</div></div>`).join("")}</div>
     <div class="tiledetail" id="wireDetail"><span class="muted">Tap a wire for details</span></div>
     <ul class="facts">${facts.map(f => `<li>${f}</li>`).join("")}</ul>
     <h2>Interval harshness</h2>
@@ -502,11 +504,11 @@ function pickWire(n, el) {
 
 async function adoptTest(name) {
   if (!confirm("Use this profile? Songs are re-checked and the controller is updated.")) return;
-  try { await api(`/api/tests/${encodeURIComponent(name)}/adopt`, {method:"POST"}); refresh(); loadSongs(); loadTests(name); }
+  try { await api(`/api/tests/${encodeURIComponent(name)}/adopt`, {method:"POST"}); refresh(); loadTests(name); if (DEBUG) loadNotes(); }
   catch (e) { alert(e.message); }
 }
 
-refresh(); loadSongs(); loadSchedules(); loadTests();
+refresh(); loadSchedules(); loadTests();
 setInterval(refresh, 2000);
 </script>
 </body>

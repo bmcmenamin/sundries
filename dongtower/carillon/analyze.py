@@ -33,6 +33,7 @@ NFFT = 1024
 TUNE_TOLERANCE_CENTS = 25.0
 SPREAD_TOLERANCE_CENTS = 15.0
 MIN_SNR_DB = 12.0
+EXPECTED_WINDOW_CENTS = 70.0   # search this far either side of a wire's expected pitch
 
 
 # --------------------------------------------------------------------------- onsets
@@ -130,23 +131,38 @@ def _interp_peak(freqs, mag, k):
     return freqs[k], mag[k]
 
 
-def measure_strike(x, sr, t):
-    """-> dict(f0, level, snr_db, partials) or None if nothing new sounded."""
+def measure_strike(x, sr, t, expected_hz=None):
+    """-> dict(f0, level, snr_db, partials) or None if nothing new sounded.
+
+    With `expected_hz` (the pitch this wire is supposed to play) the note is the
+    strongest peak within EXPECTED_WINDOW_CENTS of it. A tine rings several
+    unrelated partials, so "the lowest strong peak" is often not the note."""
     freqs, d = strike_spectrum(x, sr, t)
     if freqs is None:
         return None
     band = (freqs > 60) & (freqs < 12000)
     floor = np.median(d[band]) + 1e-12
     pk, _ = signal.find_peaks(d * band, prominence=floor * 20)
-    if len(pk) == 0:
-        return None
-    mags = d[pk]
-    snr = 20 * np.log10(mags.max() / floor)
-    if snr < MIN_SNR_DB + 20:  # floor of a 2^17 zero-padded diff spectrum sits ~20 dB low
-        return {"heard": False, "snr_db": round(float(snr) - 20, 1)}
-    strong = pk[mags >= 0.25 * mags.max()]
-    k0 = strong.min()
-    f0, a0 = _interp_peak(freqs, d, k0)
+    if expected_hz is not None:
+        win = 2 ** (EXPECTED_WINDOW_CENTS / 1200)
+        near = pk[(freqs[pk] > expected_hz / win) & (freqs[pk] < expected_hz * win)]
+        if len(near) == 0:
+            return {"heard": False, "snr_db": 0.0}
+        k0 = near[np.argmax(d[near])]
+        snr = 20 * np.log10(d[k0] / floor)
+        if snr < MIN_SNR_DB + 20:
+            return {"heard": False, "snr_db": round(float(snr) - 20, 1)}
+        f0, a0 = _interp_peak(freqs, d, k0)
+    else:
+        if len(pk) == 0:
+            return None
+        mags = d[pk]
+        snr = 20 * np.log10(mags.max() / floor)
+        if snr < MIN_SNR_DB + 20:  # floor of a 2^17 zero-padded diff spectrum sits ~20 dB low
+            return {"heard": False, "snr_db": round(float(snr) - 20, 1)}
+        strong = pk[mags >= 0.25 * mags.max()]
+        k0 = strong.min()
+        f0, a0 = _interp_peak(freqs, d, k0)
     parts = []
     for k in pk:
         f, a = _interp_peak(freqs, d, k)
@@ -205,9 +221,16 @@ def merge_partials(lists, min_count):
 
 
 # --------------------------------------------------------------------------- main
-def analyze(recording, manifest_path, out_profile=None) -> tuple[Profile, str]:
+def analyze(recording, manifest_path, out_profile=None, base_midi=None) -> tuple[Profile, str]:
+    """`base_midi`: the MIDI note wire 1 is supposed to play (wires climb chromatically from
+    there). Given, each wire is measured at its own expected pitch; omitted, the pitch is
+    guessed from the spectrum alone."""
     manifest = json.loads(Path(manifest_path).read_text())
     events = manifest["events"]
+
+    def expected_hz(wire):
+        return None if base_midi is None else float(440 * 2 ** ((base_midi + wire - 1 - 69) / 12))
+
     x, sr = load_mono(recording)
     env = onset_envelope(x, sr)
     peaks, heights = pick_peaks(env, sr)
@@ -224,7 +247,7 @@ def analyze(recording, manifest_path, out_profile=None) -> tuple[Profile, str]:
         te = seq_to_rec(e["t"])
         j = nearest(peaks, te, -0.03, 0.06)
         t_on = peaks[j] if j is not None else te
-        m = measure_strike(x, sr, t_on)
+        m = measure_strike(x, sr, t_on, expected_hz(e["wire"]))
         heard = bool(j is not None and m and m.get("heard"))
         rec = {"heard": heard, "t": t_on, "resid_ms": (t_on - te) * 1000 if j is not None else None}
         if heard:
@@ -267,7 +290,7 @@ def analyze(recording, manifest_path, out_profile=None) -> tuple[Profile, str]:
             notes.append(n)
             continue
         mf = r["midi_float"] - global_c / 100
-        n.midi = int(round(mf))
+        n.midi = int(round(mf)) if base_midi is None else base_midi + r["wire"] - 1
         n.cents = round((mf - n.midi) * 100, 1)
         n.freq_hz = round(r["f0"], 2)
         lats = [h["resid_ms"] for h in r["heard"] if h["resid_ms"] is not None]
@@ -309,7 +332,7 @@ def analyze(recording, manifest_path, out_profile=None) -> tuple[Profile, str]:
         if e["section"] != "pulse":
             continue
         j = heard_at(e["wire"], e["t"], -0.02, 0.03)
-        m = measure_strike(x, sr, peaks[j]) if j is not None else None
+        m = measure_strike(x, sr, peaks[j], expected_hz(e["wire"])) if j is not None else None
         ok = bool(j is not None and m and m.get("heard"))
         pulse_rows.append({"wire": e["wire"], "pulse_ms": e["pulse_ms"], "heard": ok,
                            "level_db": round(m["level"] - max_level, 1) if ok else None})
@@ -366,9 +389,7 @@ def analyze(recording, manifest_path, out_profile=None) -> tuple[Profile, str]:
         rearm_by_wire[w] = best
     measured = [v for v in rearm_by_wire.values() if v]
     rec_rearm = float(np.ceil(max(measured) * 1.3 / 5) * 5) if measured else None
-    for n in notes:
-        if rearm_by_wire.get(n.wire):
-            n.rearm_ms = float(np.ceil(rearm_by_wire[n.wire] * 1.3 / 5) * 5)
+    # one global re-arm, from the single wire that was swept (no per-wire values)
 
     # ---- roughness
     freqs = [n.freq_hz for n in notes]
@@ -428,7 +449,10 @@ def report(p: Profile) -> str:
         L.append("Wires are not in pitch order -- the profile's wire->note map takes care of this.")
     ps = ex["pulse_sweep"]
     L.append("")
-    L.append(f"Shortest pulse that always registered: {ps['min_reliable_ms']} ms  -> use {p.pulse_ms:.0f} ms")
+    if ps["rows"]:
+        L.append(f"Shortest pulse that always registered: {ps['min_reliable_ms']} ms  -> use {p.pulse_ms:.0f} ms")
+    else:
+        L.append(f"Pulse: fixed at {p.pulse_ms:.0f} ms (no pulse sweep in this test)")
     # loudness vs pulse, per wire relative to its longest pulse (mic/room colour cancels out)
     lv = {}
     for w in {r["wire"] for r in ps["rows"]}:
@@ -446,8 +470,9 @@ def report(p: Profile) -> str:
                     else "-> pulse length may work as dynamics: " +
                     ", ".join(f"{k}ms {v:+.1f}dB" for k, v in sorted(means.items(), reverse=True))))
     rs = ex["rearm_sweep"]["min_gap_ms_by_wire"]
-    L.append("Fastest re-strike heard: " + ", ".join(f"wire {w}: {g} ms" for w, g in rs.items())
-             + f"  -> default re-arm {p.rearm_ms:.0f} ms")
+    if rs:
+        L.append("Fastest re-strike heard: " + ", ".join(f"wire {w}: {g} ms" for w, g in rs.items())
+                 + f"  -> default re-arm {p.rearm_ms:.0f} ms")
     bi = ex["roughness_by_interval"]
     if bi:
         L.append("")

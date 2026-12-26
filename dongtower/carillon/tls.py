@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 log = logging.getLogger("carillon.tls")
-TOWER_NAME = "dongtower"          # -> https://dongtower.local
+TOWER_NAME = "carillon"          # -> https://carillon.local
 OUR_CN = "carillon tower"         # marks a certificate this module made (safe to replace)
 
 
