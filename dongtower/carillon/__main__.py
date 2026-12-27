@@ -3,6 +3,7 @@
   python -m carillon testseq    testseq.json
   python -m carillon default-profile profile.json [--base-midi 67]
   python -m carillon analyze    recording.m4a testseq.json profile.json
+  python -m carillon arrange    song.mid [more.mid ...] [--out-dir dir/]   (thin a song down for the tower; run on your computer)
   python -m carillon fit        song.mid [more.mid ...] --profile profile.json [-o out.mid | --out-dir dir/]
   python -m carillon validate   song.mid [more.mid ...] --profile profile.json
   python -m carillon soundbank  profile.json dongtower.sf2 [--sfz folder/]
@@ -57,6 +58,10 @@ def main(argv=None):
     a.add_argument("testseq")
     a.add_argument("profile_out")
     a.add_argument("--base-midi", type=int, help="MIDI note wire 1 should play; wires climb chromatically (67 = G4)")
+
+    a = sub.add_parser("arrange", help="auto-arrange songs for a carillon: thin chords and fast repeats (see simplify.py)")
+    a.add_argument("midi", nargs="+")
+    a.add_argument("--out-dir", default="arranged", help="write <name>.mid files here (default: ./arranged)")
 
     a = sub.add_parser("fit", help="rewrite songs into new MIDI files the tower can play")
     a.add_argument("midi", nargs="+")
@@ -114,6 +119,21 @@ def main(argv=None):
         from .analyze import analyze
         _, rep = analyze(args.recording, args.testseq, args.profile_out, args.base_midi)
         print(rep)
+
+    elif args.cmd == "arrange":
+        from .simplify import simplify_file
+        out = Path(args.out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        worst = 0
+        for path in args.midi:
+            src, dst = Path(path), out / f"{Path(path).stem}.mid"
+            if dst.resolve() == src.resolve():
+                print(f"{src.name}: ERROR output would overwrite the original"); worst = 2; continue
+            try:
+                print(f"{src.name}: {simplify_file(src, dst)} notes -> {dst}")
+            except Exception as e:  # corrupt/odd MIDI files are common in big catalogs
+                print(f"{src.name}: ERROR {e}"); worst = 2
+        return worst
 
     elif args.cmd == "fit":
         from .profile import Profile

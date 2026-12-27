@@ -45,6 +45,7 @@ Teensy pin. `make flash` restores the real firmware.
 | Firmware | `make test`, then `make flash` |
 | `pi/` setup, service or USB rules | `make setup` |
 | See server logs | `make logs` |
+| Push songs: arrange on your computer (`python -m carillon arrange raw.mid --out-dir arranged`), then push; the Pi only fits them to the tower's range (no sudo) | `make songs SONGS="arranged/A.mid arranged/B.mid"` |
 | Power the Pi off (asks for the sudo password; wait for the green LED to stop blinking, then unplug) | `make shutdown` |
 
 `make flash` builds on the Mac, copies the `.hex`, stops the server, flashes, checks the

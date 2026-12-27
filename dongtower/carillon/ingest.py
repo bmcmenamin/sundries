@@ -1,20 +1,20 @@
 """Raw MIDI files in `uploaded/` become playable copies in `songs/`.
 
-Each new file is simplified (carillon/simplify.py) and then fitted to the tower
-(`validate.fit`, against the current profile) into `songs/<name>.auto-arranged.mid`. The raw
-file is never touched. A file whose playable copy already exists is skipped, so after a
-new tower test the copies are re-checked by the library, not rewritten.
+Each new file is fitted to the tower (`validate.fit`, against the current profile) into
+`songs/<name>.auto-arranged.mid`: transposed and octave-moved into the tower's range, nothing more.
+Arranging (thinning chords, dropping percussion, ...) happens on the computer before the file
+is pushed: `python -m carillon arrange`, then `make songs`. The raw file is never touched.
+A file whose playable copy already exists is skipped, so after a new tower test the copies
+are re-checked by the library, not rewritten.
 """
 from __future__ import annotations
 
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import validate as V
 from .library import SONG_EXT
 from .profile import Profile
-from .simplify import simplify_file
 
 
 @dataclass(frozen=True)
@@ -42,13 +42,9 @@ def pending(uploaded: Path, songs: Path) -> list[Path]:
 
 
 def ingest_one(source: Path, songs: Path, profile: Profile) -> Ingested:
-    """Simplify and fit one file. Anything wrong with the file is reported, never raised."""
+    """Fit one file to the tower. Anything wrong with the file is reported, never raised."""
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            simplified = Path(tmp) / f"{source.stem}.mid"
-            if not simplify_file(source, simplified):
-                return Ingested(source.name, "ERROR", "no melodic notes")
-            fitted = V.fit(simplified, profile, songs / playable_name(source))
+        fitted = V.fit(source, profile, songs / playable_name(source))
     except Exception as e:
         return Ingested(source.name, "ERROR", f"{type(e).__name__}: {e}")
     lost = fitted.n_in - fitted.n_kept

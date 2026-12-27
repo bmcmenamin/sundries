@@ -9,7 +9,7 @@ HEX := $(ROOT)/firmware/.pio/build/teensy41/firmware.hex
 PIO := env PATH=/usr/bin:/bin "$(VENV)/bin/pio"
 SDK_CXX = $(shell xcrun --show-sdk-path 2>/dev/null)/usr/include/c++/v1
 
-.PHONY: venv test firmware sync setup deploy flash shutdown logs bench phone phone-test
+.PHONY: venv test firmware sync setup deploy flash shutdown logs bench phone phone-test songs
 
 venv:
 	python3 -m venv "$(VENV)"
@@ -56,6 +56,13 @@ shutdown:
 
 logs:
 	ssh -t $(HOST) 'journalctl -u carillon -u dialadong -n 100 -f'
+
+# Push arranged songs to the Pi, which fits them to the tower's range:
+#   make songs SONGS="arranged/A.mid arranged/B.mid"
+# Make the files with `python -m carillon arrange raw.mid --out-dir arranged`. Needs no sudo.
+songs:
+	@test -n "$(SONGS)" || { echo 'usage: make songs SONGS="arranged/A.mid arranged/B.mid"'; exit 1; }
+	bash "$(ROOT)/pi/push_songs.sh" $(HOST) $(SONGS)
 
 # Phone line. The dong sound isn't in the repo; DONG says where it is on this Mac.
 DONG ?= $(HOME)/Downloads/taco-bell-sound/taco-bell-sound.mp3
