@@ -16,7 +16,6 @@ import json
 import logging
 import random
 import shutil
-import sqlite3
 import subprocess
 import threading
 import time
@@ -24,7 +23,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import ingest, testseq
-from .library import Library
+from .library import Library, open_db
 from .player import NO_REPEAT_SONGS, Item, Player
 from .profile import Profile, default_profile, note_name
 from .teensy import LinkBase
@@ -421,9 +420,7 @@ class Station:
 
     # ================================================================ schedules
     def _db(self):
-        c = sqlite3.connect(self.dir / "schedule.db")
-        c.row_factory = sqlite3.Row
-        return c
+        return open_db(self.dir / "schedule.db")
 
     def _db_init(self):
         with self._db() as c:

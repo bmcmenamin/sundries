@@ -9,7 +9,12 @@ HEX := $(ROOT)/firmware/.pio/build/teensy41/firmware.hex
 PIO := env PATH=/usr/bin:/bin "$(VENV)/bin/pio"
 SDK_CXX = $(shell xcrun --show-sdk-path 2>/dev/null)/usr/include/c++/v1
 
-.PHONY: venv test firmware sync setup deploy flash shutdown logs bench phone phone-test songs
+.PHONY: venv test firmware sync setup deploy flash shutdown logs bench phone phone-test songs \
+	save lock unlock lock-status readonly-test need-unlocked
+
+# Locked = the card is read-only and changes live in memory until saved (pi/lock.sh).
+LOCKED := mountpoint -q /media/root-ro
+SAVE_IF_LOCKED := if $(LOCKED); then bash $(REMOTE_DIR)/pi/save.sh; fi
 
 venv:
 	python3 -m venv "$(VENV)"
@@ -36,15 +41,15 @@ sync:
 		"$(ROOT)/" "$(HOST):$(REMOTE_DIR)/"
 
 # First time only (also installs the service). -t so sudo can prompt.
-setup: sync
+setup: need-unlocked sync
 	ssh -t $(HOST) 'bash $(REMOTE_DIR)/pi/setup.sh'
 
 deploy: sync
-	ssh -t $(HOST) '$(REMOTE_DIR)/.venv/bin/python -m pip install -q -r $(REMOTE_DIR)/requirements.txt && sudo systemctl restart carillon && systemctl is-active carillon'
+	ssh -t $(HOST) '$(REMOTE_DIR)/.venv/bin/python -m pip install -q -r $(REMOTE_DIR)/requirements.txt && sudo systemctl restart carillon && systemctl is-active carillon && { $(SAVE_IF_LOCKED); }'
 
 flash: firmware sync
 	scp "$(HEX)" $(HOST):$(REMOTE_DIR)/firmware.hex
-	ssh -t $(HOST) 'bash $(REMOTE_DIR)/pi/flash.sh $(REMOTE_DIR)/firmware.hex'
+	ssh -t $(HOST) 'bash $(REMOTE_DIR)/pi/flash.sh $(REMOTE_DIR)/firmware.hex && { $(SAVE_IF_LOCKED); }'
 
 # Stop playing, then power the Pi off cleanly. -t so sudo can ask for the password.
 # Wait for the green LED to stop blinking (10-15 s) before pulling the plug.
@@ -59,14 +64,38 @@ logs:
 
 # Push arranged songs to the Pi, which fits them to the tower's range:
 #   make songs SONGS="arranged/A.mid arranged/B.mid"
-# Make the files with `python -m carillon arrange raw.mid --out-dir arranged`. Needs no sudo.
+# Make the files with `python -m carillon arrange raw.mid --out-dir arranged`. Asks for the sudo
+# password only when the card is locked.
 songs:
 	@test -n "$(SONGS)" || { echo 'usage: make songs SONGS="arranged/A.mid arranged/B.mid"'; exit 1; }
 	bash "$(ROOT)/pi/push_songs.sh" $(HOST) $(SONGS)
+	ssh -t $(HOST) '$(SAVE_IF_LOCKED)'
+
+# Keep what the tower has now (songs, titles, settings, the profile in use) through a power cut.
+save:
+	ssh -t $(HOST) 'bash $(REMOTE_DIR)/pi/save.sh'
+
+# Read-only card on / off. Both restart the Pi; run lock when you can reach it.
+lock: sync
+	ssh -t $(HOST) 'bash $(REMOTE_DIR)/pi/lock.sh'
+
+unlock:
+	ssh -t $(HOST) 'bash $(REMOTE_DIR)/pi/unlock.sh'
+
+lock-status:
+	@ssh $(HOST) 'if ! $(LOCKED); then echo unlocked; elif findmnt -n -o OPTIONS /media/root-ro | grep -q "^ro"; then echo locked; else echo "STILL WRITABLE: a save did not finish locking. Restart the Pi."; exit 1; fi'
+
+need-unlocked:
+	@ssh $(HOST) 'if $(LOCKED); then echo "The card is locked: run make unlock first, then make lock after."; exit 1; fi'
+
+# The save step on a pretend read-only card (needs Docker).
+readonly-test:
+	docker build -q -f "$(ROOT)/pi/test/Dockerfile" -t dongtower-readonly "$(ROOT)"
+	docker run --rm --privileged dongtower-readonly
 
 # Phone line. The dong sound isn't in the repo; DONG says where it is on this Mac.
 DONG ?= $(HOME)/Downloads/taco-bell-sound/taco-bell-sound.mp3
-phone: deploy
+phone: need-unlocked deploy
 	ssh $(HOST) 'mkdir -p carillon-data/phone'
 	scp "$(DONG)" $(HOST):carillon-data/phone/dong.mp3
 	ssh -t $(HOST) 'bash $(REMOTE_DIR)/phone/install.sh'

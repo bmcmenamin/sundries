@@ -10,11 +10,22 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 SONG_EXT = {".mid", ".midi", ".kar"}
 NAMED = re.compile(r"(?P<artist>.+?)__(?P<title>.+?)(?:__(?P<version>\d+))?")
+
+
+@contextmanager
+def open_db(path: Path) -> Iterator[sqlite3.Connection]:
+    """Commit and close at the end of the block. sqlite3's own `with` only commits, and a
+    database left open stops pi/save.sh from making the card read-only again."""
+    with closing(sqlite3.connect(path)) as c, c:
+        c.row_factory = sqlite3.Row
+        yield c
 
 
 def pretty(slug: str) -> str:
@@ -72,10 +83,8 @@ class Library:
                 filename TEXT PRIMARY KEY, artist TEXT NOT NULL, title TEXT NOT NULL, version INTEGER)""")
         self.scan()
 
-    def _db(self) -> sqlite3.Connection:
-        c = sqlite3.connect(self.db_path)
-        c.row_factory = sqlite3.Row
-        return c
+    def _db(self):
+        return open_db(self.db_path)
 
     # ------------------------------------------------------------ the folder
     def scan(self) -> tuple[int, int]:

@@ -54,6 +54,11 @@ context for continuing development.
   gold rule). No imitation of physical objects: no rivets, lamps, stamps, paper or
   textures. Status shows as red/amber pills in the header, only when something
   needs attention.
+- **Read-only card** (decided 2026-12-27; the Pi gets switched off at the wall). `make lock` / `unlock` /
+  `save`, see DEPLOY.md. Queue, schedules and recordings are not durable; only the profile in use is kept.
+  On since 2026-12-27: lock, deploy and save work on the real Pi; `unlock` and switching off at the wall not yet tried.
+  The SD card gives occasional bad reads (kernel: "Card stuck being busy"), which leave corrupt copies of files in
+  memory while the card's copy is fine. A restart clears them; `pi/cardcheck.py` checks the card. Replace the card.
 - Soundbank: tines resynthesized from measured pitch, overtones and per-overtone
   decay → .sf2 / .sfz. Unplayable keys are silent, velocity is ignored, notes ring out.
 
